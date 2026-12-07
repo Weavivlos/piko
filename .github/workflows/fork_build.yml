@@ -37,7 +37,14 @@ jobs:
       - name: Unit tests (account keyword filter)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :extensions:newx:testReleaseUnitTest --tests '*AccountKeyword*' --tests '*PostFilter*'
+        # The unit-test task name depends on which build types the Morphe plugin keeps; pick it from the list.
+        run: |
+          ./gradlew -q :extensions:newx:tasks --all > tasks.txt
+          grep -i -E "^test" tasks.txt || true
+          T=$(grep -o -E '^test[A-Za-z]*UnitTest' tasks.txt | head -1)
+          if [ -z "$T" ]; then T=test; fi
+          echo "unit test task: $T"
+          ./gradlew ":extensions:newx:$T" --tests '*AccountKeyword*' --tests '*PostFilter*'
 
       - name: Build with Gradle
         env:

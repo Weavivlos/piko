@@ -1,3 +1,7 @@
+> **Weavivlos fork** (branch `feat/account-keyword-filter`, based on upstream `x-lite`):
+> adds the NewX patch *Filter posts by account keyword* (hide @account's posts that contain given words).
+> Usage, how the target code is located without obfuscated names, and how to re-adapt after X updates: [FORK.md](FORK.md).
+
 <div align="center">
 
 <img src="https://socialify.git.ci/crimera/piko/image?forks=1&language=1&name=1&owner=1&pattern=Circuit%20Board&stargazers=1&theme=Auto" alt="piko" width="640" height="320" />
