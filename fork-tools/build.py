@@ -143,12 +143,22 @@ def step_mpp():
             die("no successful Fork build run (push to feat/** first)")
         run_id = runs[0].run_id
     dest = os.path.join(BUILD, "mpp")
+    # The artifact download took ~3 min (2026/12/7, 11.8 MB); reuse the bundle of the same run.
+    marker = os.path.join(dest, "run-id.txt")
+    cached = newest(os.path.join(dest, "*.mpp"))
+    if cached and os.path.exists(marker):
+        with open(marker, encoding="utf-8") as f:
+            if f.read().strip() == str(run_id):
+                print(f"OK mpp run={run_id} {os.path.basename(cached)} (cached)")
+                return
     shutil.rmtree(dest, ignore_errors=True)
     os.makedirs(dest, exist_ok=True)
     code = subprocess.run(["gh", "run", "download", run_id, "-R", REPO, "-n", "patches-bundle", "-D", dest]).returncode
     mpp = newest(os.path.join(dest, "*.mpp"))
     if code != 0 or not mpp:
         die(f"download of run {run_id} failed")
+    with open(marker, "w", encoding="utf-8") as f:
+        f.write(str(run_id))
     print(f"OK mpp run={run_id} {os.path.basename(mpp)} {os.path.getsize(mpp) // 1024}KB")
 
 
