@@ -9,8 +9,8 @@
   python -X utf8 fork-tools/build.py --selftest            # replay recorded outputs in fork-tools/fixtures
 
 Work dir: %LOCALAPPDATA%\\PikoNewX (override with PIKO_WORK). Expects there:
-  x-<ver>.apkm (original X), morphe-cli\\morphe-desktop-*-all.jar, Morphe.keystore (exported from
-  Morphe Manager: Settings > Signing key > Export; alias and password "Morphe").
+  x-<ver>.apkm (original X), morphe-cli\\morphe-desktop-*-all.jar, Morphe.keystore or Morphe.p12
+  (exported from Morphe Manager: Settings > Signing key > Export; alias and password "Morphe").
 Prints one OK/NG line per step; full logs go to <work>\\build\\*.log.
 The keystore is only read in place; it is never printed or copied.
 """
@@ -28,6 +28,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = "Weavivlos/piko"
 SDK = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")
 OUR_PATCH = "NewX: Filter posts by account keyword"
+# Morphe Manager's Settings > Signing key > Export: older versions wrote Morphe.keystore,
+# 2.6.0 writes Morphe.p12 (PKCS12, alias "morphe"; aliases are case-insensitive there).
+KEYSTORE_NAMES = ("Morphe.keystore", "Morphe.p12")
 JAVA_CANDIDATES = [
     os.environ.get("PIKO_JAVA", ""),
     r"C:\Program Files\Android\Android Studio\jbr\bin\java.exe",
@@ -179,9 +182,10 @@ def step_sign():
     unsigned = os.path.join(BUILD, "x-patched-unsigned.apk")
     if not os.path.exists(unsigned):
         die("no unsigned APK (run: build.py apk)")
-    keystore = arg("--keystore") or os.path.join(WORK, "Morphe.keystore")
-    if not os.path.exists(keystore):
-        die(f"no keystore at {keystore} (export it from Morphe Manager: Settings > Signing key > Export)")
+    keystore = arg("--keystore") or default_keystore()
+    if not keystore or not os.path.exists(keystore):
+        die(f"no keystore ({' or '.join(KEYSTORE_NAMES)}) in {WORK} "
+            "(export it from Morphe Manager: Settings > Signing key > Export)")
     aligned = os.path.join(BUILD, "x-patched-aligned.apk")
     signed = os.path.join(BUILD, "x-patched.apk")
     for f in (aligned, signed):
@@ -202,8 +206,13 @@ def step_sign():
     print(f"OK signed {signed} cert-sha256={sha[:16]}...")
 
 
+def default_keystore() -> Optional[str]:
+    """First Manager export present in the work dir (Manager 2.6.0 exports Morphe.p12)."""
+    return next((p for p in (os.path.join(WORK, n) for n in KEYSTORE_NAMES) if os.path.exists(p)), None)
+
+
 def step_status():
-    for p in ("x-*.apkm", "Morphe.keystore", os.path.join("morphe-cli", "*.jar"),
+    for p in ("x-*.apkm", *KEYSTORE_NAMES, os.path.join("morphe-cli", "*.jar"),
               os.path.join("build", "mpp", "*.mpp"), os.path.join("build", "x-patched*.apk")):
         hits = glob.glob(os.path.join(WORK, p))
         print(("OK " if hits else "-- ") + p + (" " + ", ".join(os.path.basename(h) for h in hits) if hits else ""))

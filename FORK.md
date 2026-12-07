@@ -51,6 +51,7 @@ upstream `x-lite`.
 | Settings screen | `.../postfilter/AccountKeywordFilterFragment.java`, `AccountKeywordRuleAdapter.java` |
 | Matching (keyword AND author; every post except replies to others) | `.../postfilter/AccountRuleMatcher.java` |
 | Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
+| Why each behaviour exists (read before changing it) | `intent-ledger.md` |
 | Upstream files touched (a few lines each, every line marked `Weavivlos fork`) | `PostFilterRuleStore.java` (Snapshot carries an `AccountRuleMatcher`: field, `forAccountRules`, `has*Rules`), `PostFilterMatcher.java` (one delegating line + the overload taking a `ReplyProbe`), `NewXTimelineFilter.java` (`filterItem` passes the `ReplyProbe`, built only when account rules exist), `NewXSettingsHost.java` (backup), `values/newx/strings.xml` |
 | Japanese strings | `patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml` |
 | Tests | `extensions/newx/src/test/java/app/morphe/extension/newx/postfilter/AccountKeywordFilterTest.java`, `.../timeline/AccountKeywordTraversalTest.java` (through the real traversal) |

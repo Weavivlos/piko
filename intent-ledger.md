@@ -1,0 +1,9 @@
+# Intent ledger (Weavivlos fork)
+
+Why each behaviour of the account filter exists, so later changes keep it. One entry per request.
+
+| Date | Intent | Conditions to keep | How to check |
+|---|---|---|---|
+| 2026/12/7 | Hide posts of one account only when they contain given words (not every post with the word, not every post of the account) | Author AND keyword; several rules per account merge; timelines always, notifications/profiles/post detail opt-in | `AccountKeywordFilterTest.hidesOnlyWhenAuthorAndKeywordBothMatch`, `surfacesDefaultToTimelinesOnly` |
+| 2026/12/7 | Also hide **everything** an account posts or reposts on the timeline, but keep its replies to other people visible | Rule with no words = every post, repost (judged by the reposting account) and quote hidden; replies to other accounts kept; self-thread replies hidden; keyword rules unchanged | `AccountKeywordFilterTest.ruleWithoutKeywordsHidesEveryPostButRepliesToOthers`, `AccountKeywordTraversalTest` |
+| 2026/12/7 | (inferred) Keep rebasing on upstream cheap | Fork logic lives in fork-only classes (`AccountRuleMatcher`, `AccountKeywordReplies`); upstream files get a field / one call per spot, each marked `Weavivlos fork` | `git diff $(git merge-base HEAD upstream/x-lite) --stat` on the upstream files stays small |
