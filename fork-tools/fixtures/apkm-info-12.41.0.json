@@ -1,0 +1,49 @@
+{
+    "apkm_version": 5,
+    "apk_title": "X 12.41.0-prod.01 (arm64-v8a) (480-640dpi) (Android 10+)",
+    "app_name": "X",
+    "release_version": "12.41.0-prod.01",
+    "variant": "(arm64-v8a) (480-640dpi) (Android 10+)",
+    "release_title": "X 12.41.0-prod.01 (arm64-v8a) (480-640dpi) (Android 10+)",
+    "versioncode": "312410001",
+    "pname": "com.twitter.android",
+    "post_date": "2026-11-06 14:28:52",
+    "capabilities": [],
+    "languages": [
+        "ar",
+        "de",
+        "en",
+        "es",
+        "et",
+        "fi",
+        "fr",
+        "hi",
+        "hu",
+        "in",
+        "it",
+        "ja",
+        "ko",
+        "ms",
+        "nl",
+        "pl",
+        "pt",
+        "ru",
+        "sv",
+        "th",
+        "tr",
+        "uk",
+        "vi",
+        "zh"
+    ],
+    "arches": [
+        "arm64-v8a"
+    ],
+    "dpis": [
+        "480",
+        "640"
+    ],
+    "min_api": "29",
+    "accent_color": "000000",
+    "apk_id": 17099514,
+    "release_id": 17099390
+}
