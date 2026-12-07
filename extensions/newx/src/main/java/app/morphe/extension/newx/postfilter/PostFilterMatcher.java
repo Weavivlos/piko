@@ -20,6 +20,15 @@ public final class PostFilterMatcher {
                 && usernames.matches(PostFilterRule.normalize(authorScreenName))) {
             return "KEYWORD_USERNAME";
         }
+        // Weavivlos fork: account-scoped keywords (author AND keyword).
+        if (snapshot.hasAccountKeywordRules() && authorScreenName != null && !authorScreenName.isEmpty()
+                && postText != null && !postText.isEmpty()) {
+            PhraseMatcher accountKeywords =
+                    snapshot.accountMatcher(AccountKeywordRule.normalizeAccount(authorScreenName));
+            if (accountKeywords != null && accountKeywords.matches(PostFilterRule.normalize(postText))) {
+                return "ACCOUNT_KEYWORD";
+            }
+        }
         return null;
     }
 

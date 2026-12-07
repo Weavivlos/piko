@@ -8,8 +8,10 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -50,8 +52,15 @@ public final class PostFilterRuleStore {
         // automaton cost amortizes across all timeline loads until rules change.
         private volatile PhraseMatcher contentMatcher;
         private volatile PhraseMatcher usernameMatcher;
+        // Weavivlos fork: account-scoped keywords (normalized screen name -> matcher).
+        // A post is hidden only when its author AND a keyword match. Empty for upstream snapshots.
+        private final Map<String, PhraseMatcher> accountMatchers;
 
         private Snapshot(List<PostFilterRule> source) {
+            this(source, Collections.emptyMap());
+        }
+
+        private Snapshot(List<PostFilterRule> source, Map<String, PhraseMatcher> accountMatchers) {
             rules = Collections.unmodifiableList(new ArrayList<>(source));
             List<String> content = new ArrayList<>();
             List<String> usernames = new ArrayList<>();
@@ -62,6 +71,33 @@ public final class PostFilterRuleStore {
             }
             contentPhrases = Collections.unmodifiableList(content);
             usernamePhrases = Collections.unmodifiableList(usernames);
+            this.accountMatchers = accountMatchers;
+        }
+
+        /** Snapshot holding only account-scoped keyword rules (normalized account -> keywords). */
+        public static Snapshot forAccountKeywords(Map<String, List<String>> keywordsByAccount) {
+            if (keywordsByAccount == null || keywordsByAccount.isEmpty()) return EMPTY;
+            Map<String, PhraseMatcher> matchers = new HashMap<>();
+            for (Map.Entry<String, List<String>> entry : keywordsByAccount.entrySet()) {
+                if (entry.getKey() == null || entry.getKey().isEmpty()) continue;
+                List<String> keywords = new ArrayList<>();
+                for (String keyword : entry.getValue()) {
+                    if (keyword != null && !keyword.isEmpty()) keywords.add(keyword);
+                }
+                if (!keywords.isEmpty()) matchers.put(entry.getKey(), PhraseMatcher.of(keywords));
+            }
+            if (matchers.isEmpty()) return EMPTY;
+            return new Snapshot(Collections.emptyList(), Collections.unmodifiableMap(matchers));
+        }
+
+        /** Matcher for the author's keywords, or null when the author has no account rule. */
+        @Nullable
+        PhraseMatcher accountMatcher(String normalizedAccount) {
+            return accountMatchers.get(normalizedAccount);
+        }
+
+        public boolean hasAccountKeywordRules() {
+            return !accountMatchers.isEmpty();
         }
 
         public List<PostFilterRule> getRules() {
@@ -93,15 +129,16 @@ public final class PostFilterRuleStore {
         }
 
         public boolean hasEnabledRules() {
-            return !contentPhrases.isEmpty() || !usernamePhrases.isEmpty();
+            return !contentPhrases.isEmpty() || !usernamePhrases.isEmpty() || !accountMatchers.isEmpty();
         }
 
+        // Account keyword rules need both the post text and the author, so they count as both.
         public boolean hasContentRules() {
-            return !contentPhrases.isEmpty();
+            return !contentPhrases.isEmpty() || !accountMatchers.isEmpty();
         }
 
         public boolean hasUsernameRules() {
-            return !usernamePhrases.isEmpty();
+            return !usernamePhrases.isEmpty() || !accountMatchers.isEmpty();
         }
     }
 

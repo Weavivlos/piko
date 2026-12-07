@@ -507,4 +507,24 @@
     <string name="piko_newx_translation_inline_summary">X\'s inline translate button uses your selected translator instead of Grok. FxTwitter falls back to Google here.</string>
     <string name="piko_newx_translation_translator_title">Translator</string>
     <string name="piko_newx_translation_translator_summary">Choose a free or custom translator and the target language</string>
+    <!-- Weavivlos fork: Filter posts by account keyword -->
+    <string name="piko_newx_account_keyword_filtering_title">Account keyword filtering</string>
+    <string name="piko_newx_account_keyword_filtering_summary">Hide posts from specific accounts that contain specific words</string>
+    <string name="piko_newx_account_keyword_filtering_enabled_title">Enable account keyword filtering</string>
+    <string name="piko_newx_account_keyword_filtering_surface_notifications">Also filter notifications</string>
+    <string name="piko_newx_account_keyword_filtering_surface_notifications_summary">Off: notifications are left as is</string>
+    <string name="piko_newx_account_keyword_filtering_surface_profile">Also filter profiles</string>
+    <string name="piko_newx_account_keyword_filtering_surface_profile_summary">Off: an account\'s own profile still shows every post</string>
+    <string name="piko_newx_account_keyword_filtering_surface_post_detail">Also filter post details and replies</string>
+    <string name="piko_newx_account_keyword_filtering_surface_post_detail_summary">Off: opening a post shows it and its replies as is</string>
+    <string name="piko_newx_account_keyword_filtering_empty">No rules yet.\n\nA rule hides posts written by one account that contain any of its words. Home, lists, search and other timelines are always filtered; the switches above add notifications, profiles and post details.</string>
+    <string name="piko_newx_account_keyword_filtering_add">Add rule</string>
+    <string name="piko_newx_account_keyword_filtering_add_title">Add rule</string>
+    <string name="piko_newx_account_keyword_filtering_edit_title">Edit rule</string>
+    <string name="piko_newx_account_keyword_filtering_account_hint">\@username</string>
+    <string name="piko_newx_account_keyword_filtering_keywords_hint">Words or phrases (one per line)</string>
+    <string name="piko_newx_account_keyword_filtering_rule_enabled">Rule enabled</string>
+    <string name="piko_newx_account_keyword_filtering_error_blank_account">Enter a username.</string>
+    <string name="piko_newx_account_keyword_filtering_error_invalid_account">Usernames use only letters, digits and underscores.</string>
+    <string name="piko_newx_account_keyword_filtering_error_no_keywords">Enter at least one word or phrase.</string>
 </resources>

@@ -3,6 +3,7 @@ package app.morphe.extension.newx.settings;
 import app.morphe.extension.crimera.settings.SettingsHost;
 import app.morphe.extension.crimera.theme.PikoTheme;
 import app.morphe.extension.newx.featureswitches.FeatureSwitchStore;
+import app.morphe.extension.newx.postfilter.AccountKeywordRuleStore;
 import app.morphe.extension.newx.postfilter.PostFilterRuleStore;
 import app.morphe.extension.newx.timeline.ForYouTopicFilter;
 import app.morphe.extension.newx.translation.TranslatorConfig;
@@ -35,6 +36,7 @@ public final class NewXSettingsHost {
         FeatureSwitchStore.shared();
         ForYouTopicFilter.shared().enabled.get();
         PostFilterRuleStore.shared();
+        AccountKeywordRuleStore.shared().getRules(); // Weavivlos fork
         TranslatorConfig.shared();
     }
 }

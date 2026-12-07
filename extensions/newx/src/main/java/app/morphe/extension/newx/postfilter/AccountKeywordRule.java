@@ -1,0 +1,101 @@
+package app.morphe.extension.newx.postfilter;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * One account-scoped keyword rule: hide posts written by {@link #getAccount()} whose text
+ * contains any of {@link #getKeywords()}.
+ *
+ * <p>Unlike {@link PostFilterRule}, which matches a phrase against every post or every
+ * username, this rule only fires when both the author and the keyword match (AND).
+ * Accounts are compared by screen name, ignoring a leading '@' and case.</p>
+ */
+public final class AccountKeywordRule {
+    private final String id;
+    private final String account;
+    private final String normalizedAccount;
+    private final List<String> keywords;
+    private final List<String> normalizedKeywords;
+    private final boolean enabled;
+
+    public AccountKeywordRule(String id, String account, List<String> keywords, boolean enabled) {
+        this.id = Objects.requireNonNull(id);
+        this.account = stripAt(Objects.requireNonNull(account).trim());
+        this.normalizedAccount = normalizeAccount(account);
+        List<String> cleaned = new ArrayList<>();
+        List<String> normalized = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String keyword : Objects.requireNonNull(keywords)) {
+            if (keyword == null) continue;
+            String trimmed = keyword.trim();
+            String norm = PostFilterRule.normalize(trimmed);
+            if (norm.isEmpty() || !seen.add(norm)) continue;
+            cleaned.add(trimmed);
+            normalized.add(norm);
+        }
+        this.keywords = Collections.unmodifiableList(cleaned);
+        this.normalizedKeywords = Collections.unmodifiableList(normalized);
+        this.enabled = enabled;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    /** Screen name without the leading '@', as the user typed it. */
+    public String getAccount() {
+        return account;
+    }
+
+    public String getNormalizedAccount() {
+        return normalizedAccount;
+    }
+
+    public List<String> getKeywords() {
+        return keywords;
+    }
+
+    public List<String> getNormalizedKeywords() {
+        return normalizedKeywords;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public AccountKeywordRule withEnabled(boolean newEnabled) {
+        return new AccountKeywordRule(id, account, keywords, newEnabled);
+    }
+
+    /** "@Name" / " name " / "＠Name" all become "name". */
+    public static String normalizeAccount(String value) {
+        if (value == null) return "";
+        return stripAt(PostFilterRule.normalize(value)).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Splits the dialog's keyword field: one keyword per line; commas (ASCII and Japanese)
+     * also separate, so "A, B" and "A、B" both give two keywords.
+     */
+    public static List<String> splitKeywords(String value) {
+        List<String> result = new ArrayList<>();
+        if (value == null) return result;
+        for (String part : value.split("[\\r\\n,、，]+")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) result.add(trimmed);
+        }
+        return result;
+    }
+
+    private static String stripAt(String value) {
+        String result = value.trim();
+        while (result.startsWith("@") || result.startsWith("＠")) result = result.substring(1).trim();
+        return result;
+    }
+}

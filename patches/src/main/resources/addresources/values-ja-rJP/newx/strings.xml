@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Weavivlos fork: Filter posts by account keyword -->
+    <string name="piko_newx_account_keyword_filtering_title">アカウント別キーワードフィルター</string>
+    <string name="piko_newx_account_keyword_filtering_summary">特定のアカウントの、特定の語を含む投稿を隠す</string>
+    <string name="piko_newx_account_keyword_filtering_enabled_title">アカウント別キーワードフィルターを使う</string>
+    <string name="piko_newx_account_keyword_filtering_surface_notifications">通知にも適用</string>
+    <string name="piko_newx_account_keyword_filtering_surface_notifications_summary">オフ: 通知欄はそのまま表示</string>
+    <string name="piko_newx_account_keyword_filtering_surface_profile">プロフィールにも適用</string>
+    <string name="piko_newx_account_keyword_filtering_surface_profile_summary">オフ: そのアカウントのプロフィールでは全部表示</string>
+    <string name="piko_newx_account_keyword_filtering_surface_post_detail">投稿の詳細・返信にも適用</string>
+    <string name="piko_newx_account_keyword_filtering_surface_post_detail_summary">オフ: 投稿を開いたときはそのまま表示</string>
+    <string name="piko_newx_account_keyword_filtering_empty">ルールはまだありません。\n\n1つのルールで、1つのアカウントの投稿のうち、どれかの語を含むものを隠します。ホーム・リスト・検索などのタイムラインには常に効き、上のスイッチで通知・プロフィール・投稿の詳細にも広げられます。</string>
+    <string name="piko_newx_account_keyword_filtering_add">ルールを追加</string>
+    <string name="piko_newx_account_keyword_filtering_add_title">ルールを追加</string>
+    <string name="piko_newx_account_keyword_filtering_edit_title">ルールを編集</string>
+    <string name="piko_newx_account_keyword_filtering_account_hint">\@ユーザー名</string>
+    <string name="piko_newx_account_keyword_filtering_keywords_hint">語(1行に1つ。読点・カンマでも区切れます)</string>
+    <string name="piko_newx_account_keyword_filtering_rule_enabled">ルールを使う</string>
+    <string name="piko_newx_account_keyword_filtering_error_blank_account">ユーザー名を入れてください。</string>
+    <string name="piko_newx_account_keyword_filtering_error_invalid_account">ユーザー名は英数字と _ だけです。</string>
+    <string name="piko_newx_account_keyword_filtering_error_no_keywords">語を1つ以上入れてください。</string>
+</resources>
