@@ -242,7 +242,6 @@ public final class AccountKeywordFilterFragment extends CustomScreenFragment
         return switch (error) {
             case BLANK_ACCOUNT -> StringRef.str("piko_newx_account_keyword_filtering_error_blank_account");
             case INVALID_ACCOUNT -> StringRef.str("piko_newx_account_keyword_filtering_error_invalid_account");
-            case NO_KEYWORDS -> StringRef.str("piko_newx_account_keyword_filtering_error_no_keywords");
         };
     }
 

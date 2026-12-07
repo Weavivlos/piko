@@ -14,6 +14,7 @@ import java.util.function.Supplier;
 import app.morphe.extension.newx.filteredreplies.FilteredRepliesStore;
 import app.morphe.extension.newx.settings.NewXLogger;
 import app.morphe.extension.crimera.settings.SettingsRegistry;
+import app.morphe.extension.newx.postfilter.AccountKeywordReplies; // Weavivlos fork
 import app.morphe.extension.newx.postfilter.PostFilterMatcher;
 import app.morphe.extension.newx.postfilter.PostFilterRuleStore;
 import app.morphe.extension.newx.postfilter.VerifiedAccountWhitelistStore;
@@ -901,7 +902,13 @@ private static Object filterTimelineItems(
                     String authorScreenName = needUsernameKeyword
                             ? modelAccess.getPostAuthorScreenName(item)
                             : null;
-                    if (needKeyword && PostFilterMatcher.findMatchReason(textForFilter, authorScreenName, ruleSnapshot) != null) {
+                    // Weavivlos fork: every-post account rules keep replies to other accounts
+                    // (probe built only when account rules exist, to keep the hot path allocation-free).
+                    PostFilterMatcher.ReplyProbe replyProbe = ruleSnapshot != null && ruleSnapshot.hasAccountKeywordRules()
+                            ? () -> AccountKeywordReplies.isReplyToOtherAccount(
+                                    modelAccess.getPostRepliedPostId(item), authorScreenName, item)
+                            : null;
+                    if (needKeyword && PostFilterMatcher.findMatchReason(textForFilter, authorScreenName, ruleSnapshot, replyProbe) != null) {
                         return FilterResult.remove();
                     }
                 } catch (RuntimeException exception) {

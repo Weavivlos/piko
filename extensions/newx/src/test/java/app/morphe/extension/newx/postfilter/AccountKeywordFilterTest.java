@@ -12,6 +12,7 @@ import org.junit.Test;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class AccountKeywordFilterTest {
     @Test
@@ -60,12 +61,64 @@ public class AccountKeywordFilterTest {
     public void snapshotFlagsRequestTextAndAuthorForAccountRules() {
         Map<String, List<String>> byAccount = new HashMap<>();
         byAccount.put("alice", List.of("x"));
-        PostFilterRuleStore.Snapshot snapshot = PostFilterRuleStore.Snapshot.forAccountKeywords(byAccount);
+        PostFilterRuleStore.Snapshot snapshot = PostFilterRuleStore.Snapshot.forAccountRules(byAccount, Set.of());
         assertTrue(snapshot.hasEnabledRules());
         assertTrue(snapshot.hasContentRules());
         assertTrue(snapshot.hasUsernameRules());
         assertTrue(snapshot.getRules().isEmpty());
-        assertFalse(PostFilterRuleStore.Snapshot.forAccountKeywords(new HashMap<>()).hasEnabledRules());
+        assertFalse(PostFilterRuleStore.Snapshot.forAccountRules(new HashMap<>(), Set.of()).hasEnabledRules());
+        // An every-post rule alone still asks the traversal for the author.
+        PostFilterRuleStore.Snapshot allOnly = PostFilterRuleStore.Snapshot.forAccountRules(null, Set.of("alice"));
+        assertTrue(allOnly.hasEnabledRules());
+        assertTrue(allOnly.hasUsernameRules());
+        assertTrue(allOnly.hasAccountKeywordRules());
+    }
+
+    @Test
+    public void ruleWithoutKeywordsHidesEveryPostButRepliesToOthers() {
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
+        AccountKeywordRule rule = store.add("@Alice", " \n ");
+        assertTrue(rule.hidesAllPosts());
+        PostFilterRuleStore.Snapshot snapshot = store.snapshot();
+
+        // Posts, reposts (author = the reposting account) and quotes: hidden, text or not.
+        assertEquals("ACCOUNT_ALL", PostFilterMatcher.findMatchReason("anything", "alice", snapshot, () -> false));
+        assertEquals("ACCOUNT_ALL", PostFilterMatcher.findMatchReason(null, "ALICE", snapshot, () -> false));
+        // Callers without reply information hide the post.
+        assertEquals("ACCOUNT_ALL", PostFilterMatcher.findMatchReason("anything", "alice", snapshot));
+        // Replies to other accounts: kept.
+        assertNull(PostFilterMatcher.findMatchReason("@bob thanks", "alice", snapshot, () -> true));
+        // Other accounts: kept, and the probe is not even asked.
+        assertNull(PostFilterMatcher.findMatchReason("anything", "carol", snapshot, () -> {
+            throw new AssertionError("probe asked for an unruled account");
+        }));
+        // A keyword rule for the same account still catches its replies.
+        store.add("alice", "spoiler");
+        assertEquals("ACCOUNT_KEYWORD",
+                PostFilterMatcher.findMatchReason("@bob spoiler", "alice", store.snapshot(), () -> true));
+    }
+
+    @Test
+    public void replyToOtherAccountIsReadFromTheCanonicalPost() {
+        String selfReply = "UrtTimelinePost(postResult=ContextualPost(canonicalPost=CanonicalPost(id=2, "
+                + "text=part 2, author=MinimalUser(id=1, screenName=Alice), repliedPostId=1, "
+                + "repliedToUserId=1, repliedToUserScreenName=alice), quotedPost=null, rePostedPost=null), "
+                + "promotedMetadata=null)";
+        String replyToBob = selfReply.replace("repliedToUserScreenName=alice", "repliedToUserScreenName=bob");
+        String unknownTarget = selfReply.replace(", repliedToUserScreenName=alice", "");
+        // Not a reply (repost, quote, ordinary post): never a reply to others.
+        assertFalse(AccountKeywordReplies.isReplyToOtherAccount(null, "alice", replyToBob));
+        // Self-thread continuation: part of the account's own post, hidden.
+        assertFalse(AccountKeywordReplies.isReplyToOtherAccount(1L, "@Alice", selfReply));
+        assertTrue(AccountKeywordReplies.isReplyToOtherAccount(1L, "alice", replyToBob));
+        // Unknown target: treated as a reply to someone else (kept visible).
+        assertTrue(AccountKeywordReplies.isReplyToOtherAccount(1L, "alice", unknownTarget));
+        // The reposted original's reply target is not the reposting account's.
+        String repostOfReply = "UrtTimelinePost(postResult=ContextualPost(canonicalPost=CanonicalPost(id=3, "
+                + "author=MinimalUser(screenName=alice), repliedPostId=null, repliedToUserScreenName=null), "
+                + "rePostedPost=RePostedPost(canonicalPost=CanonicalPost(id=4, repliedPostId=9, "
+                + "repliedToUserScreenName=bob))))";
+        assertFalse(AccountKeywordReplies.isReplyToOtherAccount(null, "alice", repostOfReply));
     }
 
     @Test
@@ -97,10 +150,9 @@ public class AccountKeywordFilterTest {
         assertEquals(AccountKeywordRuleStore.ValidationError.INVALID_ACCOUNT,
                 assertThrows(AccountKeywordRuleStore.ValidationException.class,
                         () -> store.add("bad name", "x")).getError());
-        assertEquals(AccountKeywordRuleStore.ValidationError.NO_KEYWORDS,
-                assertThrows(AccountKeywordRuleStore.ValidationException.class,
-                        () -> store.add("alice", " ,\n ")).getError());
         assertTrue(store.getRules().isEmpty());
+        // No keywords is an every-post rule, not an error.
+        assertTrue(store.add("alice", " ,\n ").hidesAllPosts());
     }
 
     @Test
@@ -124,13 +176,15 @@ public class AccountKeywordFilterTest {
     public void serializationRoundTripsAndRejectsUnknownVersion() throws JSONException {
         List<AccountKeywordRule> source = List.of(
                 new AccountKeywordRule("1", "alice", List.of("a", "b"), true),
-                new AccountKeywordRule("2", "bob", List.of("c"), false)
+                new AccountKeywordRule("2", "bob", List.of("c"), false),
+                new AccountKeywordRule("3", "carol", List.of(), true)
         );
         List<AccountKeywordRule> restored =
                 AccountKeywordRuleStore.deserialize(AccountKeywordRuleStore.serialize(source));
-        assertEquals(2, restored.size());
+        assertEquals(3, restored.size());
         assertEquals(List.of("a", "b"), restored.get(0).getKeywords());
         assertFalse(restored.get(1).isEnabled());
+        assertTrue(restored.get(2).hidesAllPosts());
         assertThrows(IllegalArgumentException.class,
                 () -> AccountKeywordRuleStore.deserialize("{\"version\":2,\"rules\":[]}"));
     }

@@ -9,8 +9,10 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import app.morphe.extension.newx.settings.NewXLogger;
@@ -41,7 +43,6 @@ public final class AccountKeywordRuleStore {
     public enum ValidationError {
         BLANK_ACCOUNT,
         INVALID_ACCOUNT,
-        NO_KEYWORDS,
     }
 
     public static final class ValidationException extends IllegalArgumentException {
@@ -184,9 +185,7 @@ public final class AccountKeywordRuleStore {
         if (!account.matches("[a-z0-9_]{1,50}")) {
             throw new ValidationException(ValidationError.INVALID_ACCOUNT);
         }
-        if (rule.getNormalizedKeywords().isEmpty()) {
-            throw new ValidationException(ValidationError.NO_KEYWORDS);
-        }
+        // No keywords is valid: the rule hides every post of the account (see AccountKeywordRule).
     }
 
     private void ensureLoaded() {
@@ -218,16 +217,24 @@ public final class AccountKeywordRuleStore {
         cachedSnapshot = buildSnapshot(frozen);
     }
 
-    /** Merges rules per account so two rules for the same account both apply. */
+    /**
+     * Merges rules per account so two rules for the same account both apply; a rule without
+     * keywords puts the account in the every-post set.
+     */
     static PostFilterRuleStore.Snapshot buildSnapshot(List<AccountKeywordRule> rules) {
         Map<String, List<String>> byAccount = new LinkedHashMap<>();
+        Set<String> allPostAccounts = new LinkedHashSet<>();
         for (AccountKeywordRule rule : rules) {
             if (!rule.isEnabled()) continue;
-            if (rule.getNormalizedAccount().isEmpty() || rule.getNormalizedKeywords().isEmpty()) continue;
+            if (rule.getNormalizedAccount().isEmpty()) continue;
+            if (rule.hidesAllPosts()) {
+                allPostAccounts.add(rule.getNormalizedAccount());
+                continue;
+            }
             byAccount.computeIfAbsent(rule.getNormalizedAccount(), ignored -> new ArrayList<>())
                     .addAll(rule.getNormalizedKeywords());
         }
-        return PostFilterRuleStore.Snapshot.forAccountKeywords(byAccount);
+        return PostFilterRuleStore.Snapshot.forAccountRules(byAccount, allPostAccounts);
     }
 
     static String serialize(List<AccountKeywordRule> rules) {

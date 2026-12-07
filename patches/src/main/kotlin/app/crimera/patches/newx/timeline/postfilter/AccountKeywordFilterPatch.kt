@@ -23,7 +23,8 @@ private const val ACCOUNT_KEYWORD_FILTER_DESCRIPTOR =
 /**
  * Weavivlos fork: hides posts by a given account that contain given keywords
  * (e.g. @A: "foo", "bar" / @B: "baz"), unlike "Filter posts by keyword" which matches a phrase
- * against every post or every username.
+ * against every post or every username. A rule without words hides every post, repost and quote
+ * of the account; its replies to other accounts stay visible.
  *
  * Hook point: the URT timeline `Success(timelineType=…, timelineItems=…)` constructor, found by
  * its toString() literals rather than obfuscated names (see [NewXTimelineSuccessFingerprint]).
@@ -34,7 +35,9 @@ private const val ACCOUNT_KEYWORD_FILTER_DESCRIPTOR =
 val accountKeywordFilterPatch =
     bytecodePatch(
         name = "NewX: Filter posts by account keyword",
-        description = "Hides posts from specific accounts that contain specific words or phrases.",
+        description =
+            "Hides posts and reposts from specific accounts: all of them except replies to others, " +
+                "or only those that contain specific words or phrases.",
     ) {
         unsupportedOnMount()
         compatibleWith(COMPATIBILITY_NEW_X)

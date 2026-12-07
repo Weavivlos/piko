@@ -4,7 +4,8 @@ Fork of [crimera/piko](https://github.com/crimera/piko) (branch `x-lite`, the Ne
 are released as [crimera/piko-newx](https://github.com/crimera/piko-newx)) with one extra patch:
 
 **NewX: Filter posts by account keyword** — hide posts written by a specific account that contain
-specific words, e.g. `@A`: "foo", "bar" / `@B`: "baz".
+specific words, e.g. `@A`: "foo", "bar" / `@B`: "baz"; or, with no words, every post and repost
+of the account except its replies to other accounts (`@C`: all).
 
 Upstream's *Filter posts by keyword* (Piko settings > Content > Post filtering) matches a phrase
 against **every** post, or against **every** username (OR). It cannot say "only @A's posts that
@@ -20,9 +21,19 @@ upstream `x-lite`.
   (Japanese UI: アカウント別キーワードフィルター).
 - `+` adds a rule: one account (`@name`) and its words, one per line (`,` `、` also split).
   Several rules for the same account are merged. Each rule has an on/off switch; tap to edit or remove.
+- **Leave the words empty** to hide every post, repost and quote of the account (list shows
+  "All posts and reposts"). Replies to other accounts stay visible; replies to itself (self-thread
+  continuations) are hidden as part of its own post. A keyword rule for the same account still
+  applies to its replies.
 - Matching: author screen name ignores `@` and case; words are literal, case-insensitive,
   NFKC-normalized substrings (same normalizer as upstream post filtering). Reposts and
-  contextual posts are judged by the canonical post's author, like upstream's username filter.
+  contextual posts are judged by the canonical post's author — in X's model
+  `ContextualPost(canonicalPost=<reposting account's post>, rePostedPost=RePostedPost(canonicalPost=<original>))`,
+  so a repost is judged by **the account that reposted**.
+- Reply detection (`AccountKeywordReplies`): `repliedPostId` bridge (upstream) → if set, the
+  timeline item's toString `CanonicalPost(..., repliedToUserScreenName=...)` (first `canonicalPost`)
+  is compared with the author. Unknown target = reply to someone else (kept). Runs only for
+  replies by accounts with a no-word rule.
 - Where it applies: home (Following / For you), lists, search, communities, bookmarks and every
   other timeline **always**. Three switches (off by default) extend it to
   notifications, profiles (`USER_PROFILE_*`) and post detail/replies (`CONVERSATION`).
@@ -38,9 +49,10 @@ upstream `x-lite`.
 | Hook entry, surface decision | `extensions/newx/src/main/java/app/morphe/extension/newx/postfilter/AccountKeywordTimelineFilter.java` |
 | Rule, store (JSON in Piko settings) | `.../postfilter/AccountKeywordRule.java`, `AccountKeywordRuleStore.java` |
 | Settings screen | `.../postfilter/AccountKeywordFilterFragment.java`, `AccountKeywordRuleAdapter.java` |
-| Upstream files touched (small, marked `Weavivlos fork`) | `PostFilterRuleStore.java` (Snapshot gets account matchers), `PostFilterMatcher.java` (AND check), `NewXSettingsHost.java` (backup), `values/newx/strings.xml` |
+| Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
+| Upstream files touched (small, marked `Weavivlos fork`) | `PostFilterRuleStore.java` (Snapshot gets account matchers and every-post accounts), `PostFilterMatcher.java` (AND check, every-post check, `ReplyProbe`), `NewXTimelineFilter.java` (`filterItem` passes the `ReplyProbe`, built only when account rules exist), `NewXSettingsHost.java` (backup), `values/newx/strings.xml` |
 | Japanese strings | `patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml` |
-| Tests | `extensions/newx/src/test/java/app/morphe/extension/newx/postfilter/AccountKeywordFilterTest.java` |
+| Tests | `extensions/newx/src/test/java/app/morphe/extension/newx/postfilter/AccountKeywordFilterTest.java`, `.../timeline/AccountKeywordTraversalTest.java` (through the real traversal) |
 | CI (tests + `.mpp`) | `.github/workflows/fork_build.yml` |
 
 ## How the target code is found (no obfuscated names)
@@ -69,7 +81,7 @@ X is obfuscated and class names change every release (12.41.0: the timeline resu
 1. Get the new X APKM (APKMirror, same way as before) and check upstream first:
    `git fetch upstream x-lite` — if upstream already supports the new X version
    (`COMPATIBILITY_NEW_X` in `patches/src/main/kotlin/app/crimera/patches/newx/utils/Constants.kt`),
-   rebase: `git rebase upstream/x-lite` (conflicts, if any, are in the four upstream files above;
+   rebase: `git rebase upstream/x-lite` (conflicts, if any, are in the five upstream files above;
    keep both sides — the fork lines are marked `Weavivlos fork`). Push → CI builds the `.mpp`.
 2. If the build or patching fails with "NewX timeline success constructor (account keyword filter)",
    find the class again in the new APK:

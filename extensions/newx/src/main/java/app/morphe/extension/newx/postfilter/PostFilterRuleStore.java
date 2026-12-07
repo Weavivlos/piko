@@ -55,12 +55,19 @@ public final class PostFilterRuleStore {
         // Weavivlos fork: account-scoped keywords (normalized screen name -> matcher).
         // A post is hidden only when its author AND a keyword match. Empty for upstream snapshots.
         private final Map<String, PhraseMatcher> accountMatchers;
+        // Weavivlos fork: accounts whose every post and repost is hidden (rules without words);
+        // replies to other accounts stay visible (see PostFilterMatcher.ReplyProbe).
+        private final Set<String> allPostAccounts;
 
         private Snapshot(List<PostFilterRule> source) {
-            this(source, Collections.emptyMap());
+            this(source, Collections.emptyMap(), Collections.emptySet());
         }
 
-        private Snapshot(List<PostFilterRule> source, Map<String, PhraseMatcher> accountMatchers) {
+        private Snapshot(
+                List<PostFilterRule> source,
+                Map<String, PhraseMatcher> accountMatchers,
+                Set<String> allPostAccounts
+        ) {
             rules = Collections.unmodifiableList(new ArrayList<>(source));
             List<String> content = new ArrayList<>();
             List<String> usernames = new ArrayList<>();
@@ -72,22 +79,45 @@ public final class PostFilterRuleStore {
             contentPhrases = Collections.unmodifiableList(content);
             usernamePhrases = Collections.unmodifiableList(usernames);
             this.accountMatchers = accountMatchers;
+            this.allPostAccounts = allPostAccounts;
         }
 
-        /** Snapshot holding only account-scoped keyword rules (normalized account -> keywords). */
-        public static Snapshot forAccountKeywords(Map<String, List<String>> keywordsByAccount) {
-            if (keywordsByAccount == null || keywordsByAccount.isEmpty()) return EMPTY;
+        /**
+         * Snapshot holding only account-scoped rules: normalized account -> keywords, and the
+         * normalized accounts whose every post is hidden (rules without keywords).
+         */
+        public static Snapshot forAccountRules(
+                Map<String, List<String>> keywordsByAccount,
+                Set<String> allPostAccounts
+        ) {
             Map<String, PhraseMatcher> matchers = new HashMap<>();
-            for (Map.Entry<String, List<String>> entry : keywordsByAccount.entrySet()) {
-                if (entry.getKey() == null || entry.getKey().isEmpty()) continue;
-                List<String> keywords = new ArrayList<>();
-                for (String keyword : entry.getValue()) {
-                    if (keyword != null && !keyword.isEmpty()) keywords.add(keyword);
+            if (keywordsByAccount != null) {
+                for (Map.Entry<String, List<String>> entry : keywordsByAccount.entrySet()) {
+                    if (entry.getKey() == null || entry.getKey().isEmpty()) continue;
+                    List<String> keywords = new ArrayList<>();
+                    for (String keyword : entry.getValue()) {
+                        if (keyword != null && !keyword.isEmpty()) keywords.add(keyword);
+                    }
+                    if (!keywords.isEmpty()) matchers.put(entry.getKey(), PhraseMatcher.of(keywords));
                 }
-                if (!keywords.isEmpty()) matchers.put(entry.getKey(), PhraseMatcher.of(keywords));
             }
-            if (matchers.isEmpty()) return EMPTY;
-            return new Snapshot(Collections.emptyList(), Collections.unmodifiableMap(matchers));
+            Set<String> allAccounts = new LinkedHashSet<>();
+            if (allPostAccounts != null) {
+                for (String account : allPostAccounts) {
+                    if (account != null && !account.isEmpty()) allAccounts.add(account);
+                }
+            }
+            if (matchers.isEmpty() && allAccounts.isEmpty()) return EMPTY;
+            return new Snapshot(
+                    Collections.emptyList(),
+                    Collections.unmodifiableMap(matchers),
+                    Collections.unmodifiableSet(allAccounts)
+            );
+        }
+
+        /** True when every post (except replies to others) by this normalized account is hidden. */
+        boolean hidesAllPostsOf(String normalizedAccount) {
+            return allPostAccounts.contains(normalizedAccount);
         }
 
         /** Matcher for the author's keywords, or null when the author has no account rule. */
@@ -97,7 +127,7 @@ public final class PostFilterRuleStore {
         }
 
         public boolean hasAccountKeywordRules() {
-            return !accountMatchers.isEmpty();
+            return !accountMatchers.isEmpty() || !allPostAccounts.isEmpty();
         }
 
         public List<PostFilterRule> getRules() {
@@ -129,7 +159,7 @@ public final class PostFilterRuleStore {
         }
 
         public boolean hasEnabledRules() {
-            return !contentPhrases.isEmpty() || !usernamePhrases.isEmpty() || !accountMatchers.isEmpty();
+            return !contentPhrases.isEmpty() || !usernamePhrases.isEmpty() || hasAccountKeywordRules();
         }
 
         // Account keyword rules need both the post text and the author, so they count as both.
@@ -138,7 +168,7 @@ public final class PostFilterRuleStore {
         }
 
         public boolean hasUsernameRules() {
-            return !usernamePhrases.isEmpty() || !accountMatchers.isEmpty();
+            return !usernamePhrases.isEmpty() || hasAccountKeywordRules();
         }
     }
 

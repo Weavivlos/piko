@@ -9,11 +9,12 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * One account-scoped keyword rule: hide posts written by {@link #getAccount()} whose text
- * contains any of {@link #getKeywords()}.
+ * One account-scoped rule: hide posts written by {@link #getAccount()} whose text contains any of
+ * {@link #getKeywords()}; with no keywords, hide every post, repost and quote of the account except
+ * its replies to other accounts ({@link AccountKeywordReplies}).
  *
  * <p>Unlike {@link PostFilterRule}, which matches a phrase against every post or every
- * username, this rule only fires when both the author and the keyword match (AND).
+ * username, a keyword rule only fires when both the author and the keyword match (AND).
  * Accounts are compared by screen name, ignoring a leading '@' and case.</p>
  */
 public final class AccountKeywordRule {
@@ -67,6 +68,11 @@ public final class AccountKeywordRule {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    /** A rule without keywords hides every post of the account (replies to others excepted). */
+    public boolean hidesAllPosts() {
+        return normalizedKeywords.isEmpty();
     }
 
     public AccountKeywordRule withEnabled(boolean newEnabled) {

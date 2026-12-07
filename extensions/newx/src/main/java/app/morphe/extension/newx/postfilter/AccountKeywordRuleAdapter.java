@@ -72,7 +72,9 @@ final class AccountKeywordRuleAdapter extends BaseAdapter {
 
         AccountKeywordRule rule = getItem(position);
         row.account.setText("@" + rule.getAccount());
-        row.keywords.setText(String.join(" / ", rule.getKeywords()));
+        row.keywords.setText(rule.hidesAllPosts()
+                ? StringRef.str("piko_newx_account_keyword_filtering_all_posts")
+                : String.join(" / ", rule.getKeywords()));
         row.enabled.setOnCheckedChangeListener(null);
         row.enabled.setChecked(rule.isEnabled(), false);
         row.enabled.setEnabled(interactionsEnabled);
