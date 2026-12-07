@@ -91,13 +91,20 @@ Gradle needs GitHub Packages (Morphe and Piko libraries), which require a token 
 `read:packages`. CI (`Fork build`, runs on push to `feat/**`) uses the Actions token, runs the
 tests and uploads `patches-bundle` (`patches/build/libs/*.mpp`).
 
-Patched APK with Morphe CLI (from [MorpheApp/morphe-desktop](https://github.com/MorpheApp/morphe-desktop) releases):
+Patched APK with Morphe CLI (from [MorpheApp/morphe-desktop](https://github.com/MorpheApp/morphe-desktop) releases),
+one command (`fork-tools/build.py`, work dir `%LOCALAPPDATA%\PikoNewX`):
 
 ```sh
-gh run download <run-id> -R Weavivlos/piko -n patches-bundle -D out
-java -jar morphe-desktop-<ver>-all.jar patch -p out/patches-<ver>.mpp \
-  --keystore <keystore exported from Morphe Manager> -o x-patched.apk x-<ver>.apkm
+python -X utf8 fork-tools/build.py all      # latest green CI .mpp -> Morphe CLI patch -> zipalign + apksigner
+python -X utf8 fork-tools/build.py status   # what is present (APKM, CLI jar, keystore, .mpp, APKs)
+python -X utf8 fork-tools/build.py --selftest
 ```
 
-Use Morphe Manager's keystore so the APK updates the installed app in place (same signature);
+It stops with `NG ...` if any patch fails or if *Filter posts by account keyword* was not applied.
+Morphe CLI's result format is parsed once (`parse_patch_result`); recorded outputs live in
+`fork-tools/fixtures/` — when Morphe CLI changes its output, record the new one there.
+
+Use Morphe Manager's keystore (Settings > Signing key > Export → `Morphe.keystore`, alias and
+password `Morphe`) so the APK updates the installed app in place (same signature);
 a different signature means uninstalling X, which loses the login and Piko settings.
+Keep the keystore out of Git.

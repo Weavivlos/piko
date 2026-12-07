@@ -135,3 +135,7 @@ bin/
 /local.properties
 
 .direnv
+
+# Weavivlos fork: never commit signing keys
+*.keystore
+*.jks
