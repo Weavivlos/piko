@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import app.morphe.extension.newx.postfilter.AccountRuleMatcher;
 import app.morphe.extension.newx.postfilter.PostFilterRuleStore;
 
 /**
@@ -26,7 +27,7 @@ public class AccountKeywordTraversalTest {
     @Test
     public void hidesPostsAndRepostsOfTheAccountButKeepsItsRepliesToOthers() {
         PostFilterRuleStore.Snapshot snapshot =
-                PostFilterRuleStore.Snapshot.forAccountRules(Map.of(), Set.of("alice"));
+                PostFilterRuleStore.Snapshot.forAccountRules(AccountRuleMatcher.of(Map.of(), Set.of("alice")));
         Post own = new Post("alice", "hello", null, null);
         Post repost = new Post("alice", "RT original", null, null); // author = reposting account
         Post selfThread = new Post("alice", "part 2", 10L, "alice");
@@ -43,7 +44,7 @@ public class AccountKeywordTraversalTest {
     @Test
     public void keywordRulesKeepTheirBehaviour() {
         PostFilterRuleStore.Snapshot snapshot =
-                PostFilterRuleStore.Snapshot.forAccountRules(Map.of("alice", List.of("spoiler")), Set.of());
+                PostFilterRuleStore.Snapshot.forAccountRules(AccountRuleMatcher.of(Map.of("alice", List.of("spoiler")), Set.of()));
         Post spoiler = new Post("alice", "a spoiler", null, null);
         Post replySpoiler = new Post("alice", "@bob spoiler", 11L, "bob");
         Post plain = new Post("alice", "hello", null, null);

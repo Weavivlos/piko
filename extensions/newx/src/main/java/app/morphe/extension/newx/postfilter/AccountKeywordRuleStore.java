@@ -234,7 +234,7 @@ public final class AccountKeywordRuleStore {
             byAccount.computeIfAbsent(rule.getNormalizedAccount(), ignored -> new ArrayList<>())
                     .addAll(rule.getNormalizedKeywords());
         }
-        return PostFilterRuleStore.Snapshot.forAccountRules(byAccount, allPostAccounts);
+        return PostFilterRuleStore.Snapshot.forAccountRules(AccountRuleMatcher.of(byAccount, allPostAccounts));
     }
 
     static String serialize(List<AccountKeywordRule> rules) {

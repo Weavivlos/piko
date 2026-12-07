@@ -61,14 +61,17 @@ public class AccountKeywordFilterTest {
     public void snapshotFlagsRequestTextAndAuthorForAccountRules() {
         Map<String, List<String>> byAccount = new HashMap<>();
         byAccount.put("alice", List.of("x"));
-        PostFilterRuleStore.Snapshot snapshot = PostFilterRuleStore.Snapshot.forAccountRules(byAccount, Set.of());
+        PostFilterRuleStore.Snapshot snapshot =
+                PostFilterRuleStore.Snapshot.forAccountRules(AccountRuleMatcher.of(byAccount, Set.of()));
         assertTrue(snapshot.hasEnabledRules());
         assertTrue(snapshot.hasContentRules());
         assertTrue(snapshot.hasUsernameRules());
         assertTrue(snapshot.getRules().isEmpty());
-        assertFalse(PostFilterRuleStore.Snapshot.forAccountRules(new HashMap<>(), Set.of()).hasEnabledRules());
+        assertNull(AccountRuleMatcher.of(new HashMap<>(), Set.of()));
+        assertFalse(PostFilterRuleStore.Snapshot.forAccountRules(null).hasEnabledRules());
         // An every-post rule alone still asks the traversal for the author.
-        PostFilterRuleStore.Snapshot allOnly = PostFilterRuleStore.Snapshot.forAccountRules(null, Set.of("alice"));
+        PostFilterRuleStore.Snapshot allOnly =
+                PostFilterRuleStore.Snapshot.forAccountRules(AccountRuleMatcher.of(null, Set.of("alice")));
         assertTrue(allOnly.hasEnabledRules());
         assertTrue(allOnly.hasUsernameRules());
         assertTrue(allOnly.hasAccountKeywordRules());
