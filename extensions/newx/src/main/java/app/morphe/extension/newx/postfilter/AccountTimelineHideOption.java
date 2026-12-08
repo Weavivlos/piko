@@ -53,6 +53,9 @@ public final class AccountTimelineHideOption {
             if (state == null) return;
             String text = String.valueOf(state);
             boolean open = text.contains("showOptionsDialog=true");
+            if (open || text.contains(CARRIER) ? notableLeft-- > 0 : diagnosticsLeft-- > 0) {
+                diagnose(state.getClass().getName() + " " + text.substring(0, Math.min(500, text.length())));
+            }
             boolean carries = !open && !openFlagSeen && text.contains(CARRIER);
             if (!open && !carries) return;
             String screenName = authorOf(text);
@@ -72,6 +75,20 @@ public final class AccountTimelineHideOption {
         String author = ToStringParser.fieldValue(stateText, "postAuthor");
         String screenName = author == null ? null : ToStringParser.fieldValue(author, "screenName");
         return screenName == null || screenName.isEmpty() ? null : screenName;
+    }
+
+    // TEMPORARY (2026/12/9): the author never got recorded on 12.41.0 and Piko's logging gate showed
+    // nothing; the first lines per process go to logcat tag PikoFork regardless. Remove once fixed.
+    private static int diagnosticsLeft = 10;
+    private static int notableLeft = 20;
+    private static int labelsLeft = 10;
+
+    private static void diagnose(String message) {
+        try {
+            android.util.Log.i("PikoFork", message);
+        } catch (RuntimeException | LinkageError ignored) {
+            // Plain JVM unit tests have no android.util.Log implementation.
+        }
     }
 
     /** Tests only: forget what earlier states recorded. */
@@ -111,6 +128,7 @@ public final class AccountTimelineHideOption {
 
     public static String labelFor(Object action, Object originalLabel) {
         if (!isCarrier(action)) return originalLabel instanceof String ? (String) originalLabel : null;
+        if (labelsLeft-- > 0) diagnose("label author=" + openMenuAuthor + " openFlagSeen=" + openFlagSeen);
         return label(openMenuAuthor, hasEveryPostRule(openMenuAuthor));
     }
 
