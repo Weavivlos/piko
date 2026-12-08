@@ -170,7 +170,7 @@ so the APK updates the installed app in place (same signature);
 a different signature means uninstalling X, which loses the login and Piko settings.
 Keep the keystore out of Git.
 
-## Notes: the post header Grok button (investigated 2026/12/9, not patched yet)
+## Notes: the post header Grok button (2026/12/9: spaced from ⋮ by `PostHeaderGrokSpacingPatch`)
 
 Goal asked for: move the Grok button next to the post time ("@a · 42m [Grok]") so it is not right
 beside ⋮ (mis-taps). Findings in X 12.41.0 (names are obfuscated; how they were found is the stable part):
@@ -185,7 +185,10 @@ beside ⋮ (mis-taps). Findings in X 12.41.0 (names are obfuscated; how they wer
 - `com/x/urt/items/post/grok/` is the "Download Grok" / "Edit with Grok" CTAs under posts, not this button.
 - Upstream has the string `piko_newx_hide_grok_*` ("Hide Grok buttons") but no patch using it on this branch.
 
-Options: hide it via the model flag (small, survives updates like the other toString-label bridges);
-add space between it and ⋮ (wrap its Modifier with padding; needs the obfuscated padding function by
-signature `(Modifier;FFFFI)Modifier`); move it after the time (re-emit the composable inside the header
-row — largest, and has to be re-done whenever X reshapes the header).
+Chosen: space (2026/12/9). `misc/grokspacing/PostHeaderGrokSpacingPatch.kt` finds the button by the Grok
+icon field + the string `timeline_post` + the parameter tail (Function0, Modifier, Composer, Int), and pads
+the composable's *local copy* of its Modifier with `padding(end = 16.dp)`. Never the parameter: the restart
+lambda at the end passes the parameter back, so padding it would add 16dp per recomposition.
+`padding` = static (F,F,F,F,Modifier)Modifier in foundation.layout whose element is built with rtlAware = 1.
+If X reshapes the header: `build.py probe` flags `timeline_post`; the patch fails loudly on 0 or 2+ matches.
+Not taken: hide via the model flag (smallest, if spacing is not enough); move after the time (largest).

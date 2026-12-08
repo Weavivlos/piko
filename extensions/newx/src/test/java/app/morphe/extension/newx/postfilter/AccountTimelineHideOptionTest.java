@@ -74,8 +74,51 @@ public class AccountTimelineHideOptionTest {
         assertSame(already, AccountTimelineHideOption.addOption(already));
     }
 
+    /** toString of a state whose options already carry the item (menu built, flag not set). */
+    static final class CarrierState {
+        final String text;
+
+        CarrierState(String screenName) {
+            text = "PostOptionsState(showOptionsDialog=false, postAuthor=MinimalUser(id=2, screenName=" + screenName
+                    + ", name=X (仮, profileImageUrl=https://a/b.jpg, verifiedType=None), options=[Group(actions="
+                    + "[ReactWithVideo, Mute])], feedbackPrompts={})";
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
+
+    @Test
+    public void withoutTheOpenFlagTheStateCarryingTheItemGivesTheAuthor() {
+        AccountTimelineHideOption.resetForTest();
+        AccountTimelineHideOption.onPostOptionsState(new State(false, "nobody"));
+        assertEquals(null, AccountTimelineHideOption.openMenuAuthor());
+        AccountTimelineHideOption.onPostOptionsState(new CarrierState("_ryu15_"));
+        assertEquals("_ryu15_", AccountTimelineHideOption.openMenuAuthor());
+        // Once the flag is seen, only flagged states count.
+        AccountTimelineHideOption.onPostOptionsState(new State(true, "tiamituki"));
+        AccountTimelineHideOption.onPostOptionsState(new CarrierState("other"));
+        assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
+    }
+
+    @Test
+    public void aStateWithoutAuthorKeepsTheRecordedOne() {
+        AccountTimelineHideOption.resetForTest();
+        AccountTimelineHideOption.onPostOptionsState(new State(true, "tiamituki"));
+        AccountTimelineHideOption.onPostOptionsState(new Object() {
+            @Override
+            public String toString() {
+                return "PostOptionsState(showOptionsDialog=true, postAuthor=null, options=[])";
+            }
+        });
+        assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
+    }
+
     @Test
     public void recordsTheAuthorOfTheOpenMenuOnly() {
+        AccountTimelineHideOption.resetForTest();
         AccountTimelineHideOption.onPostOptionsState(new State(true, "tiamituki"));
         assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
         AccountTimelineHideOption.onPostOptionsState(new State(false, "someone_else"));

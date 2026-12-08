@@ -34,21 +34,50 @@ public final class AccountTimelineHideOption {
 
     /** Screen name of the post whose ⋮ menu is open (null when unknown). */
     private static volatile String openMenuAuthor;
+    /** True once a state with showOptionsDialog=true was seen; from then on only those count. */
+    private static volatile boolean openFlagSeen;
 
     private AccountTimelineHideOption() {
     }
 
-    /** Hook: end of the PostOptionsState constructor. Cheap unless the menu is actually open. */
+    /**
+     * Hook: end of the PostOptionsState constructor.
+     *
+     * <p>Prefers the state flagged showOptionsDialog=true. Until such a state shows up, a state
+     * whose options carry our item is taken instead (on 12.41.0 the menu showed "this account"
+     * and tapping it said the account was unknown: no flagged state with an author reached here).
+     * A state without a readable author never clears an author already recorded.</p>
+     */
     public static void onPostOptionsState(Object state) {
         try {
-            String text = state == null ? null : String.valueOf(state);
-            if (text == null || !text.contains("showOptionsDialog=true")) return;
-            String author = ToStringParser.fieldValue(text, "postAuthor");
-            String screenName = ToStringParser.fieldValue(author != null ? author : text, "screenName");
-            openMenuAuthor = screenName == null || screenName.isEmpty() ? null : screenName;
+            if (state == null) return;
+            String text = String.valueOf(state);
+            boolean open = text.contains("showOptionsDialog=true");
+            boolean carries = !open && !openFlagSeen && text.contains(CARRIER);
+            if (!open && !carries) return;
+            String screenName = authorOf(text);
+            if (NewXLogger.isLoggingEnabled()) {
+                NewXLogger.printInfo(() -> "Account timeline hide: state open=" + open + " carries=" + carries
+                        + " author=" + screenName + " head=" + text.substring(0, Math.min(240, text.length())));
+            }
+            if (open) openFlagSeen = true;
+            if (screenName != null) openMenuAuthor = screenName;
         } catch (RuntimeException exception) {
             NewXLogger.printException(() -> "Account timeline hide: reading the menu author failed", exception);
         }
+    }
+
+    /** postAuthor's screenName; null when the state has no author (never another field's name). */
+    static String authorOf(String stateText) {
+        String author = ToStringParser.fieldValue(stateText, "postAuthor");
+        String screenName = author == null ? null : ToStringParser.fieldValue(author, "screenName");
+        return screenName == null || screenName.isEmpty() ? null : screenName;
+    }
+
+    /** Tests only: forget what earlier states recorded. */
+    static void resetForTest() {
+        openMenuAuthor = null;
+        openFlagSeen = false;
     }
 
     public static List<?> addOption(List<?> groups) {
@@ -92,6 +121,10 @@ public final class AccountTimelineHideOption {
     public static boolean handleOptionAction(Object presenter, Object action) {
         if (!isCarrier(action)) return false;
         String account = openMenuAuthor;
+        if (NewXLogger.isLoggingEnabled()) {
+            NewXLogger.printInfo(() -> "Account timeline hide: tapped, author=" + account + " openFlagSeen=" + openFlagSeen
+                    + " presenter=" + (presenter == null ? null : presenter.getClass().getName()));
+        }
         try {
             if (account == null) {
                 Utils.showToastShort(japanese() ? "アカウントが分かりませんでした" : "Could not identify the account");
