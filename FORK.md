@@ -186,9 +186,13 @@ beside ⋮ (mis-taps). Findings in X 12.41.0 (names are obfuscated; how they wer
 - Upstream has the string `piko_newx_hide_grok_*` ("Hide Grok buttons") but no patch using it on this branch.
 
 Chosen: space (2026/12/9). `misc/grokspacing/PostHeaderGrokSpacingPatch.kt` finds the button by the Grok
-icon field + the string `timeline_post` + the parameter tail (Function0, Modifier, Composer, Int), and pads
-the composable's *local copy* of its Modifier with `padding(end = 16.dp)`. Never the parameter: the restart
-lambda at the end passes the parameter back, so padding it would add 16dp per recomposition.
-`padding` = static (F,F,F,F,Modifier)Modifier in foundation.layout whose element is built with rtlAware = 1.
+icon field + the string `timeline_post` + the parameter tail (Function0, Modifier, Composer, Int), and makes
+the composable's *local copy* of its Modifier `offset(x = -16.dp)`: drawing and touch area move left, layout
+does not, so a 16dp dead zone opens before ⋮. Never the parameter: the restart lambda passes it back, so
+changing it there would stack per recomposition.
+`padding(end = 16.dp)` was tried first and did NOT work: X's post layout took the width off the whole post
+column (Grok, ⋮ and text all moved 45px left, gap stayed 24px). Measured with `adb shell setprop debug.layout
+true` + `service call activity 1599295570` (layout bounds), before/after APKs via `build.py apk --disable`.
+`offset` = static (Modifier,F,F)Modifier in foundation.layout whose element (F,F,Z,Function1) gets rtlAware = 1.
 If X reshapes the header: `build.py probe` flags `timeline_post`; the patch fails loudly on 0 or 2+ matches.
 Not taken: hide via the model flag (smallest, if spacing is not enough); move after the time (largest).

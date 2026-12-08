@@ -28,32 +28,38 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
 private const val FUNCTION0 = "Lkotlin/jvm/functions/Function0;"
+private const val FUNCTION1 = "Lkotlin/jvm/functions/Function1;"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val GROK_ICON = "ic_vector_grok_icon"
 // Only the post header's Grok button logs this impression name (the other Grok-icon composable
 // with the same parameter tail is the profile "Imagine" button). fork-tools/build.py probe checks it.
 private const val HEADER_MARKER = "timeline_post"
-// Space after the button, so it no longer touches ⋮ (dp; RTL-aware "end").
-private const val END_PADDING_DP = 16f
+// How far the button moves toward the start, away from ⋮ (dp; negative x = left in LTR).
+private const val SHIFT_DP = -16f
 
 /**
- * Weavivlos fork: puts space between the post header's Grok button and ⋮, so a tap meant for
- * ⋮ does not open Grok (the two used to touch: Grok x=874..956, ⋮ x=956..1080 on a 1080px screen).
+ * Weavivlos fork: separates the post header's Grok button from ⋮, so a tap meant for ⋮ does not
+ * open Grok (their touch areas touched: Grok x=874..956, ⋮ x=956..1080 on a 1080px screen).
  *
  * The button composable reads the Grok icon and takes (…, onClick: Function0, modifier: Modifier,
  * Composer, Int). Right after it copies its Modifier parameter into a local, that local becomes
- * `padding(end = 16.dp)` of itself. The parameter itself stays untouched: the composable's restart
- * lambda passes it back on every recomposition, and padding it there would add 16dp each time.
+ * `offset(x = -16.dp)` of itself: drawing and touch area move toward the start, layout does not
+ * change, so a 16dp dead zone opens between Grok and ⋮.
  *
- * `padding(start, top, end, bottom)` is obfuscated; it is the static (F,F,F,F,Modifier)Modifier in
- * foundation.layout that builds the four-float element with rtlAware = true (absolutePadding has
- * the same shape with false).
+ * Not padding: padding(end) on this Modifier did not open a gap; X's post layout took the extra
+ * width off the whole post column (Grok, ⋮ and the text all moved 45px left, gap unchanged at 24px;
+ * measured with debug.layout on S25, 2026/12/9).
+ * Never the parameter: the restart lambda at the end passes it back on every recomposition, so
+ * changing it there would stack the shift each time.
+ *
+ * `offset(x, y)` is obfuscated; it is the static (Modifier,F,F)Modifier in foundation.layout whose
+ * body builds the (F, F, Z, Function1) element with rtlAware = true (absoluteOffset passes false).
  */
 @Suppress("unused")
 val postHeaderGrokSpacingPatch =
     bytecodePatch(
         name = "NewX: Space the post header Grok button",
-        description = "Adds space between the Grok button and the ⋮ menu button on posts, against mis-taps.",
+        description = "Moves the Grok button on posts away from the ⋮ menu button, against mis-taps.",
     ) {
         unsupportedOnMount()
         compatibleWith(COMPATIBILITY_NEW_X)
@@ -96,16 +102,16 @@ val postHeaderGrokSpacingPatch =
                     ).matchAll(),
                 ).method
 
-            val padding =
+            val offset =
                 requireExactlyOne(
-                    "NewX Compose padding(start, top, end, bottom)",
+                    "NewX Compose offset(x, y)",
                     Fingerprint(
                         returnType = MODIFIER,
-                        parameters = listOf("F", "F", "F", "F", MODIFIER),
+                        parameters = listOf(MODIFIER, "F", "F"),
                         custom = { method, classDef ->
                             classDef.type.startsWith("Landroidx/compose/foundation/layout/") &&
                                 AccessFlags.STATIC.isSet(method.accessFlags) &&
-                                buildsRtlAwarePaddingElement(method)
+                                buildsRtlAwareElement(method, listOf("F", "F", "Z", FUNCTION1), rtlArgument = 2)
                         },
                     ).matchAll(),
                 ).originalMethod
@@ -129,28 +135,26 @@ val postHeaderGrokSpacingPatch =
             val local = (code[copyIndex] as TwoRegisterInstruction).registerA
             if (local == modifierParameter) throw PatchException("NewX Grok button copies its Modifier onto itself")
 
-            // Five consecutive scratch registers (<= v15 for const/4) untouched before the copy.
+            // Three consecutive scratch registers (<= v15 for const/4) untouched before the copy.
             val touched = code.subList(0, copyIndex + 1).flatMap(::registersOf).toSet() + local
             var scratch = -1
-            for (base in 0..11) {
-                if ((base until base + 5).none { it in touched || it >= firstParameter }) {
+            for (base in 0..13) {
+                if ((base until base + 3).none { it in touched || it >= firstParameter }) {
                     scratch = base
                     break
                 }
             }
             if (scratch < 0) throw PatchException("NewX Grok button has no free scratch registers before its Modifier copy")
-            val paddingReference =
-                "${padding.definingClass}->${padding.name}(${padding.parameterTypes.joinToString("")})${padding.returnType}"
+            val offsetReference =
+                "${offset.definingClass}->${offset.name}(${offset.parameterTypes.joinToString("")})${offset.returnType}"
 
             button.addInstructions(
                 copyIndex + 1,
                 """
-                    const/4 v$scratch, 0x0
-                    const/4 v${scratch + 1}, 0x0
-                    const/high16 v${scratch + 2}, ${"0x%08x".format(END_PADDING_DP.toRawBits())}
-                    const/4 v${scratch + 3}, 0x0
-                    move-object/from16 v${scratch + 4}, v$local
-                    invoke-static/range {v$scratch .. v${scratch + 4}}, $paddingReference
+                    move-object/from16 v$scratch, v$local
+                    const/high16 v${scratch + 1}, ${"0x%08x".format(SHIFT_DP.toRawBits())}
+                    const/4 v${scratch + 2}, 0x0
+                    invoke-static/range {v$scratch .. v${scratch + 2}}, $offsetReference
                     move-result-object v$local
                 """,
             )
@@ -159,16 +163,25 @@ val postHeaderGrokSpacingPatch =
 
 private val MOVE_OBJECT = setOf(Opcode.MOVE_OBJECT, Opcode.MOVE_OBJECT_FROM16, Opcode.MOVE_OBJECT_16)
 
-/** Body builds `Element(F, F, F, F, Z, Function1)` with Z = 1 (padding; absolutePadding passes 0). */
-private fun buildsRtlAwarePaddingElement(method: Method): Boolean {
+/**
+ * Body builds `Element(<elementParameters>)` whose rtlAware argument (index [rtlArgument], not
+ * counting `this`) is the literal 1. Tells offset/padding from absoluteOffset/absolutePadding.
+ */
+private fun buildsRtlAwareElement(method: Method, elementParameters: List<String>, rtlArgument: Int): Boolean {
     val code = method.implementation?.instructions?.toList() ?: return false
     return code.withIndex().any { (index, instruction) ->
-        if (instruction.opcode != Opcode.INVOKE_DIRECT_RANGE) return@any false
+        if (instruction.opcode != Opcode.INVOKE_DIRECT && instruction.opcode != Opcode.INVOKE_DIRECT_RANGE) return@any false
         val reference = instruction.getReference<MethodReference>() ?: return@any false
-        if (reference.name != "<init>" ||
-            reference.parameterTypes.map { it.toString() } != listOf("F", "F", "F", "F", "Z", "Lkotlin/jvm/functions/Function1;")
-        ) return@any false
-        val rtlRegister = (instruction as RegisterRangeInstruction).startRegister + 5
+        if (reference.name != "<init>" || reference.parameterTypes.map { it.toString() } != elementParameters) return@any false
+        // Argument registers including `this`; every element parameter here is one word wide.
+        val arguments = when (instruction) {
+            is RegisterRangeInstruction -> (instruction.startRegister until instruction.startRegister + instruction.registerCount).toList()
+            is FiveRegisterInstruction -> listOf(
+                instruction.registerC, instruction.registerD, instruction.registerE, instruction.registerF, instruction.registerG,
+            ).take(instruction.registerCount)
+            else -> return@any false
+        }
+        val rtlRegister = arguments.getOrNull(1 + rtlArgument) ?: return@any false
         // Walk back to the instruction that last wrote the rtlAware register.
         var cursor = index - 1
         while (cursor >= 0) {

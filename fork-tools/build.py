@@ -3,7 +3,7 @@
 
   python -X utf8 fork-tools/build.py all [--apkm X.apkm] [--keystore Morphe.keystore] [--run RUN_ID]
   python -X utf8 fork-tools/build.py mpp  [--run RUN_ID]   # download patches-bundle of the latest green "Fork build"
-  python -X utf8 fork-tools/build.py apk  [--apkm X.apkm]  # Morphe CLI patch -> unsigned APK
+  python -X utf8 fork-tools/build.py apk  [--apkm X.apkm] [--disable "<patch name>"]  # Morphe CLI patch -> unsigned APK
   python -X utf8 fork-tools/build.py sign [--keystore K]   # zipalign + apksigner with Morphe Manager's key
   python -X utf8 fork-tools/build.py status                # what exists in the work dir
   python -X utf8 fork-tools/build.py --selftest            # replay recorded outputs in fork-tools/fixtures
@@ -206,6 +206,16 @@ def git(*args, timeout=30):
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
+def apkm_arg() -> str:
+    """--apkm, else the newest x-*.apkm in WORK. A missing path stops here, not inside the CLI
+    (a shell that ate the backslashes of %LOCALAPPDATA% gave the CLI C:UsersgochiAppData... on 2026/12/9)."""
+    given = arg("--apkm")
+    if given and not os.path.isfile(given):
+        local = newest(os.path.join(WORK, "x-*.apkm"))
+        die(f"apkm not found: {given}" + (f" (use --apkm {local.replace(os.sep, chr(47))})" if local else ""))
+    return given or newest(os.path.join(WORK, "x-*.apkm")) or die(f"no x-*.apkm in {WORK}")
+
+
 def apkm_version(path) -> Optional[Apkm]:
     with zipfile.ZipFile(path) as z:
         if "info.json" not in z.namelist():
@@ -247,7 +257,7 @@ def step_mpp():
 
 def step_apk():
     mpp = newest(os.path.join(BUILD, "mpp", "*.mpp")) or die("no .mpp (run: build.py mpp)")
-    apkm = arg("--apkm") or newest(os.path.join(WORK, "x-*.apkm")) or die(f"no x-*.apkm in {WORK}")
+    apkm = apkm_arg()
     cli = newest(os.path.join(WORK, "morphe-cli", "morphe-desktop-*-all.jar")) or die("no Morphe CLI jar")
     out = os.path.join(BUILD, "x-patched-unsigned.apk")
     result_path = os.path.join(BUILD, "patch-result.json")
@@ -255,7 +265,10 @@ def step_apk():
         if os.path.exists(f):
             os.remove(f)
     # wait-cap: ok (patching a 100MB APKM takes about 55s of local CPU work)
-    code = run([java(), "-jar", cli, "patch", "-p", mpp, "--unsigned", "-r", result_path, "-o", out, apkm],
+    # --disable "<patch name>" (repeatable): build without that patch, e.g. a before/after screenshot.
+    disabled = [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == "--disable"]
+    code = run([java(), "-jar", cli, "patch", "-p", mpp, "--unsigned", "-r", result_path, "-o", out,
+                *[x for name in disabled for x in ("-d", name)], apkm],
                os.path.join(BUILD, "patch.log"))
     if code != 0 or not os.path.exists(result_path):
         die(f"Morphe CLI failed (exit {code}); see {BUILD}\\patch.log")
@@ -353,7 +366,7 @@ def step_merge():
 
 def step_probe():
     """Are the strings the fork relies on still in the new X? Catches silent runtime breaks before building."""
-    apkm = arg("--apkm") or newest(os.path.join(WORK, "x-*.apkm")) or die(f"no x-*.apkm in {WORK}")
+    apkm = apkm_arg()
     info = apkm_version(apkm)
     with zipfile.ZipFile(apkm) as z:
         with zipfile.ZipFile(io.BytesIO(z.read("base.apk"))) as base:
