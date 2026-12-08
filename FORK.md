@@ -25,6 +25,10 @@ upstream `x-lite`.
   "All posts and reposts"). Replies to other accounts stay visible; replies to itself (self-thread
   continuations) are hidden as part of its own post. A keyword rule for the same account still
   applies to its replies.
+- **From a post**: the post's ⋮ menu has *Hide @name from timelines* (Japanese: @nameさんをTL非表示)
+  right above *Mute @name*. It adds the no-word rule for that account (and turns the filter on);
+  on an account that already has one it reads *Show @name in timelines* and removes it.
+  Own posts (no Mute item) get no entry.
 - Matching: author screen name ignores `@` and case; words are literal, case-insensitive,
   NFKC-normalized substrings (same normalizer as upstream post filtering). Reposts and
   contextual posts are judged by the canonical post's author — in X's model
@@ -51,6 +55,7 @@ upstream `x-lite`.
 | Settings screen | `.../postfilter/AccountKeywordFilterFragment.java`, `AccountKeywordRuleAdapter.java` |
 | Matching (keyword AND author; every post except replies to others) | `.../postfilter/AccountRuleMatcher.java` |
 | Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
+| Post ⋮ menu item (above Mute; carrier `ReactWithVideo`; author from `PostOptionsState`) | `.../postfilter/AccountTimelineHideOption.java` (registered with upstream's `newXPostOption`, state hook in `AccountKeywordFilterPatch.kt`) |
 | Why each behaviour exists (read before changing it) | `intent-ledger.md` |
 | Upstream files touched (a few lines each, every line marked `Weavivlos fork`) | `PostFilterRuleStore.java` (Snapshot carries an `AccountRuleMatcher`: field, `forAccountRules`, `has*Rules`), `PostFilterMatcher.java` (one delegating line + the overload taking a `ReplyProbe`), `NewXTimelineFilter.java` (`filterItem` passes the `ReplyProbe`, built only when account rules exist), `NewXSettingsHost.java` (backup), `values/newx/strings.xml` |
 | Japanese strings | `patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml` |
@@ -164,3 +169,23 @@ Manager 2.6.0, alias `morphe`; older versions `Morphe.keystore`, alias `Morphe`;
 so the APK updates the installed app in place (same signature);
 a different signature means uninstalling X, which loses the login and Piko settings.
 Keep the keystore out of Git.
+
+## Notes: the post header Grok button (investigated 2026/12/9, not patched yet)
+
+Goal asked for: move the Grok button next to the post time ("@a · 42m [Grok]") so it is not right
+beside ⋮ (mis-taps). Findings in X 12.41.0 (names are obfuscated; how they were found is the stable part):
+
+- Icon: drawable `ic_vector_grok_icon` (0x7f08059e) → `com.x.icons.a.A4` (`<clinit>` of the icon holder
+  assigns each drawable id to a field). The composables that `sget` it include
+  `com.x.ui.common.ports.appbar.k.a(a6 post, y2 RowScope, g6, Function0 onClick, Modifier, Composer, int)`
+  — the animated header button. It sits in the header row's trailing slot next to ⋮.
+- The server decides whether it shows: post model `com.x.models.v0` field `F`
+  (toString label `, isGrokAnalysisButtonEnabled=`; GraphQL `grok_analysis_button`), read by
+  `com.x.ui.common.media.attribution.h.y(...)`.
+- `com/x/urt/items/post/grok/` is the "Download Grok" / "Edit with Grok" CTAs under posts, not this button.
+- Upstream has the string `piko_newx_hide_grok_*` ("Hide Grok buttons") but no patch using it on this branch.
+
+Options: hide it via the model flag (small, survives updates like the other toString-label bridges);
+add space between it and ⋮ (wrap its Modifier with padding; needs the obfuscated padding function by
+signature `(Modifier;FFFFI)Modifier`); move it after the time (re-emit the composable inside the header
+row — largest, and has to be re-done whenever X reshapes the header).
