@@ -4,6 +4,8 @@ import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
+import app.crimera.patches.newx.misc.postoptions.newXPostOption
+import app.crimera.patches.newx.misc.postoptions.resolvePostOptionsStateConstructor
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXSettings
 import app.crimera.patches.newx.timeline.NewXTimelineSuccessFingerprint
@@ -13,12 +15,17 @@ import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.crimera.patches.settings.customScreen
 import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.util.p0Register
+import com.android.tools.smali.dexlib2.Opcode
 
 private const val OBJECT_DESCRIPTOR = "Ljava/lang/Object;"
 private const val ACCOUNT_KEYWORD_FILTER_DESCRIPTOR =
     "Lapp/morphe/extension/newx/postfilter/AccountKeywordTimelineFilter;->" +
         "filter($OBJECT_DESCRIPTOR$OBJECT_DESCRIPTOR)$OBJECT_DESCRIPTOR"
+private const val TIMELINE_HIDE_OPTION = "Lapp/morphe/extension/newx/postfilter/AccountTimelineHideOption;"
+// PostActionType carrier; must match AccountTimelineHideOption.CARRIER (fork-tools/build.py probe checks it).
+private const val TIMELINE_HIDE_CARRIER = "ReactWithVideo"
 
 /**
  * Weavivlos fork: hides posts by a given account that contain given keywords
@@ -58,7 +65,26 @@ val accountKeywordFilterPatch =
             }
         }
 
+        // "Hide @name from timelines" in the post ⋮ menu (above Mute): toggles a rule without words.
+        newXPostOption(
+            handlerDescriptor = TIMELINE_HIDE_OPTION,
+            actionName = TIMELINE_HIDE_CARRIER,
+            iconResourceName = "ic_vector_eye_off",
+            order = 250,
+        )
+
         execute {
+            // The menu's labels get no post, so record the open menu's postAuthor when its state is
+            // built (PostOptionsState(showOptionsDialog=, postAuthor=, options=, ...)).
+            val state = resolvePostOptionsStateConstructor().match.method
+            val returnIndex = state.instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+            state.insertHook(index = returnIndex, relocateBranchTargets = true) {
+                invokeStatic(
+                    methodReference("$TIMELINE_HIDE_OPTION->onPostOptionsState($OBJECT_DESCRIPTOR)V"),
+                    state.p0Register,
+                )
+            }
+
             val successConstructor =
                 requireExactlyOne(
                     "NewX timeline success constructor (account keyword filter)",
