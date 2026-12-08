@@ -15,6 +15,10 @@ contain foo" (issue [#2364](https://github.com/crimera/piko/issues/2364) was clo
 targets the old X (12.19, `extensions/twitter`) and is also global, so this fork builds on
 upstream `x-lite`.
 
+Nicknames (the owner's words for features):
+- 「疑似ミュート」(pseudo-mute) = the no-word rule / the ⋮ item *Hide @name from timelines*: the
+  account disappears from timelines like X's mute, but its replies stay visible.
+
 ## Using it
 
 - X > Settings and privacy > Piko Settings > Content > **Account keyword filtering**
