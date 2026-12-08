@@ -16,6 +16,8 @@ import app.crimera.patches.settings.customScreen
 import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.crimera.patches.newx.models.fieldForToStringLabel
+import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.p0Register
 import com.android.tools.smali.dexlib2.Opcode
 
@@ -75,13 +77,30 @@ val accountKeywordFilterPatch =
 
         execute {
             // The menu's labels get no post, so record the open menu's postAuthor when its state is
-            // built (PostOptionsState(showOptionsDialog=, postAuthor=, options=, ...)).
-            val state = resolvePostOptionsStateConstructor().match.method
-            val returnIndex = state.instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
-            state.insertHook(index = returnIndex, relocateBranchTargets = true) {
+            // built (PostOptionsState(showOptionsDialog=, postAuthor=, options=, ...)). The hook runs
+            // at the constructor's entry with the two parameters: at its end R8 reuses the `this`
+            // register (12.41.0 handed over the author there, so nothing was ever recorded).
+            val stateMatch = resolvePostOptionsStateConstructor().match
+            val state = stateMatch.method
+            val toString =
+                requireExactlyOne(
+                    "NewX post-options state toString",
+                    stateMatch.originalClassDef.methods.filter { it.name == "toString" && it.parameterTypes.isEmpty() },
+                )
+            val authorType = toString.fieldForToStringLabel(", postAuthor=").type
+            val parameterTypes = state.parameterTypes.map { it.toString() }
+            fun parameterRegister(index: Int) =
+                state.implementation!!.registerCount - state.numberOfParameterRegisters + 1 +
+                    parameterTypes.take(index).sumOf { if (it == "J" || it == "D") 2 else 1 }
+            val openIndex =
+                requireExactlyOne("NewX post-options showOptionsDialog parameter", parameterTypes.indices.filter { parameterTypes[it] == "Z" })
+            val authorIndex =
+                requireExactlyOne("NewX post-options postAuthor parameter", parameterTypes.indices.filter { parameterTypes[it] == authorType })
+            state.insertHook(index = 0, relocateBranchTargets = false) {
                 invokeStatic(
-                    methodReference("$TIMELINE_HIDE_OPTION->onPostOptionsState($OBJECT_DESCRIPTOR)V"),
-                    state.p0Register,
+                    methodReference("$TIMELINE_HIDE_OPTION->onPostOptionsState(Z$OBJECT_DESCRIPTOR)V"),
+                    parameterRegister(openIndex),
+                    parameterRegister(authorIndex),
                 )
             }
 

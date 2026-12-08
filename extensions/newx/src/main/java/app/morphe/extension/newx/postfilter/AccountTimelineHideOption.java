@@ -23,8 +23,8 @@ import app.morphe.extension.shared.Utils;
  *   <li>Carrier: {@link #CARRIER}, an existing PostActionType value that never shows in post
  *       menus (upstream already uses None, ServerFeedbackAction, AppealWarning, ProtectedRetweetEdu).</li>
  *   <li>Position: before {@code Mute} / {@code Unmute}; posts without them (your own posts) get no item.</li>
- *   <li>Author: the open menu's {@code PostOptionsState(showOptionsDialog=true, postAuthor=...)},
- *       recorded by a hook at the end of the state constructor (labels get no post).</li>
+ *   <li>Author: the postAuthor parameter of the PostOptionsState constructor whose
+ *       showOptionsDialog parameter is true, read at the constructor's entry (labels get no post).</li>
  * </ul>
  */
 public final class AccountTimelineHideOption {
@@ -34,54 +34,44 @@ public final class AccountTimelineHideOption {
 
     /** Screen name of the post whose ⋮ menu is open (null when unknown). */
     private static volatile String openMenuAuthor;
-    /** True once a state with showOptionsDialog=true was seen; from then on only those count. */
-    private static volatile boolean openFlagSeen;
 
     private AccountTimelineHideOption() {
     }
 
     /**
-     * Hook: end of the PostOptionsState constructor.
+     * Hook: entry of the PostOptionsState constructor, with its showOptionsDialog and postAuthor
+     * parameters (not `this`: at the constructor's end R8 reuses that register, and on 12.41.0 the
+     * hook got the author object there, so no author was ever recorded).
      *
-     * <p>Prefers the state flagged showOptionsDialog=true. Until such a state shows up, a state
-     * whose options carry our item is taken instead (on 12.41.0 the menu showed "this account"
-     * and tapping it said the account was unknown: no flagged state with an author reached here).
-     * A state without a readable author never clears an author already recorded.</p>
+     * <p>The timeline builds a state for every visible post; only the one whose menu is open
+     * (showOptionsDialog = true) names the menu's account. An author without a readable screen
+     * name never clears one already recorded.</p>
      */
-    public static void onPostOptionsState(Object state) {
+    public static void onPostOptionsState(boolean open, Object author) {
+        if (!open) return;
         try {
-            if (state == null) return;
-            String text = String.valueOf(state);
-            boolean open = text.contains("showOptionsDialog=true");
-            if (open || text.contains(CARRIER) ? notableLeft-- > 0 : diagnosticsLeft-- > 0) {
-                diagnose(state.getClass().getName() + " " + text.substring(0, Math.min(500, text.length())));
-            }
-            boolean carries = !open && !openFlagSeen && text.contains(CARRIER);
-            if (!open && !carries) return;
-            String screenName = authorOf(text);
+            String screenName = screenNameOf(author);
+            if (notableLeft-- > 0) diagnose("open menu author=" + screenName);
             if (NewXLogger.isLoggingEnabled()) {
-                NewXLogger.printInfo(() -> "Account timeline hide: state open=" + open + " carries=" + carries
-                        + " author=" + screenName + " head=" + text.substring(0, Math.min(240, text.length())));
+                NewXLogger.printInfo(() -> "Account timeline hide: open menu of " + screenName);
             }
-            if (open) openFlagSeen = true;
             if (screenName != null) openMenuAuthor = screenName;
         } catch (RuntimeException exception) {
             NewXLogger.printException(() -> "Account timeline hide: reading the menu author failed", exception);
         }
     }
 
-    /** postAuthor's screenName; null when the state has no author (never another field's name). */
-    static String authorOf(String stateText) {
-        String author = ToStringParser.fieldValue(stateText, "postAuthor");
-        String screenName = author == null ? null : ToStringParser.fieldValue(author, "screenName");
+    /** The author's screenName, from its toString (MinimalUser(id=…, screenName=…, …)). */
+    static String screenNameOf(Object author) {
+        if (author == null) return null;
+        String screenName = ToStringParser.fieldValue(String.valueOf(author), "screenName");
         return screenName == null || screenName.isEmpty() ? null : screenName;
     }
 
-    // TEMPORARY (2026/12/9): the author never got recorded on 12.41.0 and Piko's logging gate showed
-    // nothing; the first lines per process go to logcat tag PikoFork regardless. Remove once fixed.
-    private static int diagnosticsLeft = 10;
-    private static int notableLeft = 20;
-    private static int labelsLeft = 10;
+    // TEMPORARY (2026/12/9): confirms on a phone that the flagged state arrives; logcat tag PikoFork
+    // regardless of Piko's logging setting, a few lines per process. Remove once confirmed.
+    private static int notableLeft = 10;
+    private static int labelsLeft = 5;
 
     private static void diagnose(String message) {
         try {
@@ -94,7 +84,6 @@ public final class AccountTimelineHideOption {
     /** Tests only: forget what earlier states recorded. */
     static void resetForTest() {
         openMenuAuthor = null;
-        openFlagSeen = false;
     }
 
     public static List<?> addOption(List<?> groups) {
@@ -128,7 +117,7 @@ public final class AccountTimelineHideOption {
 
     public static String labelFor(Object action, Object originalLabel) {
         if (!isCarrier(action)) return originalLabel instanceof String ? (String) originalLabel : null;
-        if (labelsLeft-- > 0) diagnose("label author=" + openMenuAuthor + " openFlagSeen=" + openFlagSeen);
+        if (labelsLeft-- > 0) diagnose("label author=" + openMenuAuthor);
         return label(openMenuAuthor, hasEveryPostRule(openMenuAuthor));
     }
 
@@ -140,7 +129,7 @@ public final class AccountTimelineHideOption {
         if (!isCarrier(action)) return false;
         String account = openMenuAuthor;
         if (NewXLogger.isLoggingEnabled()) {
-            NewXLogger.printInfo(() -> "Account timeline hide: tapped, author=" + account + " openFlagSeen=" + openFlagSeen
+            NewXLogger.printInfo(() -> "Account timeline hide: tapped, author=" + account
                     + " presenter=" + (presenter == null ? null : presenter.getClass().getName()));
         }
         try {

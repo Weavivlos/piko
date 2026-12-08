@@ -24,20 +24,20 @@ public class AccountTimelineHideOptionTest {
         }
     }
 
-    /** toString shape of X's PostOptionsState. */
-    static final class State {
-        final boolean open;
+    /** toString shape of X 12.41.0's postAuthor (com.x.models MinimalUser), recorded on a phone; names made up. */
+    static final class User {
         final String screenName;
 
-        State(boolean open, String screenName) {
-            this.open = open;
+        User(String screenName) {
             this.screenName = screenName;
         }
 
         @Override
         public String toString() {
-            return "PostOptionsState(showOptionsDialog=" + open + ", postAuthor=User(id=1, name=Chia, screenName="
-                    + screenName + ", isVerified=false), options=[Group(actions=[Mute])], feedbackPrompts={})";
+            return "MinimalUser(id=1974444469870309376, screenName=" + screenName + ", name=X (仮, profileImageUrl="
+                    + "https://pbs.twimg.com/profile_images/1/a_normal.jpg, verifiedType=NotVerified, userLabel=null, "
+                    + "isProtected=false, friendship=Friendship(isFollowedByMe=true, isFollowingMe=true, "
+                    + "isMutedByMe=false, canDM=true))";
         }
     }
 
@@ -74,56 +74,25 @@ public class AccountTimelineHideOptionTest {
         assertSame(already, AccountTimelineHideOption.addOption(already));
     }
 
-    /** toString of a state whose options already carry the item (menu built, flag not set). */
-    static final class CarrierState {
-        final String text;
-
-        CarrierState(String screenName) {
-            text = "PostOptionsState(showOptionsDialog=false, postAuthor=MinimalUser(id=2, screenName=" + screenName
-                    + ", name=X (仮, profileImageUrl=https://a/b.jpg, verifiedType=None), options=[Group(actions="
-                    + "[ReactWithVideo, Mute])], feedbackPrompts={})";
-        }
-
-        @Override
-        public String toString() {
-            return text;
-        }
-    }
-
     @Test
-    public void withoutTheOpenFlagTheStateCarryingTheItemGivesTheAuthor() {
-        AccountTimelineHideOption.resetForTest();
-        AccountTimelineHideOption.onPostOptionsState(new State(false, "nobody"));
-        assertEquals(null, AccountTimelineHideOption.openMenuAuthor());
-        AccountTimelineHideOption.onPostOptionsState(new CarrierState("_ryu15_"));
-        assertEquals("_ryu15_", AccountTimelineHideOption.openMenuAuthor());
-        // Once the flag is seen, only flagged states count.
-        AccountTimelineHideOption.onPostOptionsState(new State(true, "tiamituki"));
-        AccountTimelineHideOption.onPostOptionsState(new CarrierState("other"));
-        assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
-    }
-
-    @Test
-    public void aStateWithoutAuthorKeepsTheRecordedOne() {
-        AccountTimelineHideOption.resetForTest();
-        AccountTimelineHideOption.onPostOptionsState(new State(true, "tiamituki"));
-        AccountTimelineHideOption.onPostOptionsState(new Object() {
-            @Override
-            public String toString() {
-                return "PostOptionsState(showOptionsDialog=true, postAuthor=null, options=[])";
-            }
-        });
-        assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
+    public void readsTheScreenNameFromTheRecordedAuthorShape() {
+        assertEquals("example_user", AccountTimelineHideOption.screenNameOf(new User("example_user")));
+        assertEquals(null, AccountTimelineHideOption.screenNameOf(null));
+        assertEquals(null, AccountTimelineHideOption.screenNameOf("UnavailableUser(id=1, reason=Suspended)"));
     }
 
     @Test
     public void recordsTheAuthorOfTheOpenMenuOnly() {
         AccountTimelineHideOption.resetForTest();
-        AccountTimelineHideOption.onPostOptionsState(new State(true, "tiamituki"));
+        // The timeline builds closed states for every visible post; they never name the menu.
+        AccountTimelineHideOption.onPostOptionsState(false, new User("nobody"));
+        assertEquals(null, AccountTimelineHideOption.openMenuAuthor());
+        AccountTimelineHideOption.onPostOptionsState(true, new User("tiamituki"));
         assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
-        AccountTimelineHideOption.onPostOptionsState(new State(false, "someone_else"));
+        AccountTimelineHideOption.onPostOptionsState(false, new User("someone_else"));
         assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
-        AccountTimelineHideOption.onPostOptionsState(null);
+        // An open state without a readable author keeps the recorded one.
+        AccountTimelineHideOption.onPostOptionsState(true, null);
         assertEquals("tiamituki", AccountTimelineHideOption.openMenuAuthor());
     }
 
