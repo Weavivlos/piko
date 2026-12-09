@@ -21,7 +21,7 @@ Nicknames (the owner's words for features):
 
 ## Using it
 
-- X > Settings and privacy > Piko Settings > Content > **Account keyword filtering**
+- X > Settings and privacy > Piko Settings > Content > **Account keyword filtering** (Piko Settings is the LAST row of the settings list: scroll down; the settings search finds it but its result opens the About page. Verified on S25, 2026/12/9. adb `input text` cannot type Japanese: search ASCII "Piko" only.)
   (Japanese UI: アカウント別キーワードフィルター).
 - `+` adds a rule: one account (`@name`) and its words, one per line (`,` `、` also split).
   Several rules for the same account are merged. Each rule has an on/off switch; tap to edit or remove.
