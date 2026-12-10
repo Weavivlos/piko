@@ -1,6 +1,9 @@
 package app.morphe.extension.newx.postfilter;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
+import android.os.Bundle;
 import android.os.SystemClock;
 
 import androidx.annotation.Nullable;
@@ -27,8 +30,9 @@ import app.morphe.extension.shared.Utils;
  * {@code /sdcard/Android/data/com.twitter.android/files/}:
  * <ul>
  *   <li>{@value #IMPORT_FILE}: a PC pushes it with adb ({@link AccountKeywordRuleStore#importJson}
- *   shape). It is read at the next rules read (timeline load, settings screen, post ⋮ menu),
- *   at most once per {@value #POLL_INTERVAL_MS} ms (one stat). Applied → deleted. Broken →
+ *   shape). It is read at the next rules read (timeline load, settings screen, post ⋮ menu) and
+ *   when an X screen comes back to the front, at most once per {@value #POLL_INTERVAL_MS} ms
+ *   (one stat). Applied → deleted. Broken →
  *   left in place and not read again until it changes.</li>
  *   <li>{@value #RESULT_FILE}: the outcome of the last import (ok, counts, error, at).</li>
  *   <li>{@value #EXPORT_FILE}: the current rules, rewritten after loading and every change.</li>
@@ -138,14 +142,42 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
         writer.execute(() -> writeAtomically(new File(folder, RESULT_FILE), json));
     }
 
+    // Lock order is always store -> exchange (export runs under the store's lock); never the reverse.
     @Nullable
-    private File folder() {
+    private synchronized File folder() {
         if (dir != null) return dir;
         Context context = Utils.getContext();
         if (context == null) return null;
         File folder = context.getExternalFilesDir(null);
-        if (folder != null) dir = folder;
+        if (folder != null) {
+            dir = folder;
+            hookResume(context);
+        }
         return folder;
+    }
+
+    /**
+     * Also check when an X screen comes back to the front: returning to the app does not always
+     * reload a timeline, and a file pushed while X sat in the background should apply right away.
+     * Registered once, when the rules are first read; costs one throttled stat per resume.
+     */
+    private static void hookResume(Context context) {
+        if (!(context.getApplicationContext() instanceof Application application)) return;
+        application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityResumed(Activity activity) {
+                try {
+                    AccountKeywordRuleStore.shared().getRules(); // polls the inbox
+                } catch (RuntimeException exception) {
+                    NewXLogger.printException(() -> "Account keyword resume check failed", exception);
+                }
+            }
+            @Override public void onActivityCreated(Activity activity, @Nullable Bundle state) { }
+            @Override public void onActivityStarted(Activity activity) { }
+            @Override public void onActivityPaused(Activity activity) { }
+            @Override public void onActivityStopped(Activity activity) { }
+            @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) { }
+            @Override public void onActivityDestroyed(Activity activity) { }
+        });
     }
 
     private static String read(File file) throws IOException {

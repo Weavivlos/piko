@@ -62,8 +62,10 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 | `piko-account-rules.json` | X, after loading and after every change | the stored rules (`AccountKeywordRuleStore.serialize`, same as XPseudoMute's XPM_EXPORT) |
 | `piko-account-rules.import-result.json` | X, after each import | `{ok, mode, added, duplicate, removed, invalid, total, error?, filterEnabled, at}` |
 
-- When: at the next rules read (timeline load, the settings screen, the post ⋮ menu), at most one
-  `stat` per 2 s. X not running → imported when it next loads a timeline. Applied → the import
+- When: at the next rules read (timeline load, the settings screen, the post ⋮ menu) and whenever
+  an X screen comes back to the front (`onActivityResumed`), at most one `stat` per 2 s. X not
+  running → imported when it next starts. X in front and idle (e.g. a settings screen left open) →
+  waits for the next resume or timeline load (no timer, no file observer). Applied → the import
   file is deleted. Broken JSON / unknown mode / version ≠ 1 / no `rules` → nothing changes, the
   file stays, `error` in the result, not re-read until the file changes.
 - merge (default) = XPseudoMute's XPM_IMPORT: same account + same word set → skipped (duplicate);
