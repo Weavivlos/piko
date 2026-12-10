@@ -49,6 +49,30 @@ Nicknames (the owner's words for features):
   restarts and are included in Piko's *Backup and restore* file.
 - Hidden posts disappear from newly loaded timelines (pull to refresh after editing rules).
 
+### Back door: rules by file, without the settings screen (2026/12/10)
+
+Folder: X's app-specific external folder `/sdcard/Android/data/com.twitter.android/files/`
+(`AccountKeywordRuleExchange`). Only X and adb (shell, group `ext_data_rw`) can write there on
+Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out cat` move no screen
+(no phone lock needed).
+
+| File | Who writes | Content |
+|---|---|---|
+| `piko-account-rules.import.json` | PC (`adb push` to `….part`, then `adb shell mv`) | `{"version":1,"mode":"merge"\|"replace","rules":[{id,account,keywords,enabled}],"remove":["<id>"]}` |
+| `piko-account-rules.json` | X, after loading and after every change | the stored rules (`AccountKeywordRuleStore.serialize`, same as XPseudoMute's XPM_EXPORT) |
+| `piko-account-rules.import-result.json` | X, after each import | `{ok, mode, added, duplicate, removed, invalid, total, error?, filterEnabled, at}` |
+
+- When: at the next rules read (timeline load, the settings screen, the post ⋮ menu), at most one
+  `stat` per 2 s. X not running → imported when it next loads a timeline. Applied → the import
+  file is deleted. Broken JSON / unknown mode / version ≠ 1 / no `rules` → nothing changes, the
+  file stays, `error` in the result, not re-read until the file changes.
+- merge (default) = XPseudoMute's XPM_IMPORT: same account + same word set → skipped (duplicate);
+  unreadable rules skipped and counted (`invalid`); `id` kept unless taken; `keywords` may be one
+  string (split like the settings screen); `remove` ids are removed first.
+  replace: every rule must be readable, else nothing changes (a half-read file must not wipe the list).
+- The import does not turn the filter on; the result's `filterEnabled` says whether it is on.
+- PC side: `my-tools/private/XPseudoMute/xpm.py push|pull|remove|sync <s25|s26|s11>` (private repo).
+
 ## Files
 
 | Part | File |
@@ -57,6 +81,7 @@ Nicknames (the owner's words for features):
 | Hook entry, surface decision | `extensions/newx/src/main/java/app/morphe/extension/newx/postfilter/AccountKeywordTimelineFilter.java` |
 | Rule, store (JSON in Piko settings) | `.../postfilter/AccountKeywordRule.java`, `AccountKeywordRuleStore.java` |
 | Settings screen | `.../postfilter/AccountKeywordFilterFragment.java`, `AccountKeywordRuleAdapter.java` |
+| Back door (import/export files; import logic is `AccountKeywordRuleStore.importJson`) | `.../postfilter/AccountKeywordRuleExchange.java` |
 | Matching (keyword AND author; every post except replies to others) | `.../postfilter/AccountRuleMatcher.java` |
 | Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
 | Post ⋮ menu item (above Mute; carrier `ReactWithVideo`; author from `PostOptionsState`) | `.../postfilter/AccountTimelineHideOption.java` (registered with upstream's `newXPostOption`, state hook in `AccountKeywordFilterPatch.kt`) |

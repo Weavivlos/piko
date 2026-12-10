@@ -252,7 +252,7 @@ public class AccountKeywordFilterTest {
         assertEquals(List.of("a", "b"), rules.get(2).getKeywords());
         assertTrue(rules.get(2).isEnabled());
         assertFalse(rules.get(3).getId().equals(existing.getId()));
-        assertEquals("ACCOUNT_KEYWORD", PostFilterMatcher.findMatchReason("anything", "bob", store.snapshot()));
+        assertEquals("ACCOUNT_ALL", PostFilterMatcher.findMatchReason("anything", "bob", store.snapshot()));
 
         // Importing the same file again changes nothing.
         AccountKeywordRuleStore.ImportResult again = store.importJson(
