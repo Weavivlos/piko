@@ -44,7 +44,7 @@ jobs:
           T=$(grep -o -E '^test[A-Za-z]*UnitTest' tasks.txt | head -1)
           if [ -z "$T" ]; then T=test; fi
           echo "unit test task: $T"
-          ./gradlew ":extensions:newx:$T" --tests '*AccountKeyword*' --tests '*AccountTimeline*' --tests '*PostFilter*'
+          ./gradlew ":extensions:newx:$T" --tests '*AccountKeyword*' --tests '*AccountTimeline*' --tests '*PostFilter*' --tests '*GrokPostOption*'
 
       - name: Build with Gradle
         env:

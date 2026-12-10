@@ -203,6 +203,12 @@ Keep the keystore out of Git.
 
 ## Notes: the post header Grok button (2026/12/9: spaced from ⋮ by `PostHeaderGrokSpacingPatch`; off by default since 2026/12/10)
 
+**2026/12/10: the header Grok button is hidden and "Ask Grok" (Japanese 「Grokに聞く」) is in the ⋮
+menu** — `misc/grokmenu/PostHeaderGrokMenuPatch.kt` (same finder as below; `return-void` at the
+button composable's entry, no Modifier touched) + `extensions/.../newx/grok/GrokPostOption.java`
+(carrier `SendToGrokBot`, X's own PostActionType that the menu never lists; opens
+`https://x.com/i/grok?text=<post URL>` inside X = Grok screen with the link in the input).
+
 **2026/12/10: `PostHeaderGrokSpacingPatch` is `default = false`.** On X 12.43 its `offset(x=-16dp)`
 moved the whole post column ~45px left (avatars cut at the left edge; S25 screenshots with and
 without the patch) and the Grok–⋮ gap stayed the same — like the padding attempt. Any change to the
