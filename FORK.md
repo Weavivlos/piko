@@ -83,7 +83,8 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 | Hook entry, surface decision | `extensions/newx/src/main/java/app/morphe/extension/newx/postfilter/AccountKeywordTimelineFilter.java` |
 | Rule, store (JSON in Piko settings) | `.../postfilter/AccountKeywordRule.java`, `AccountKeywordRuleStore.java` |
 | Settings screen | `.../postfilter/AccountKeywordFilterFragment.java`, `AccountKeywordRuleAdapter.java` |
-| Back door (import/export files; import logic is `AccountKeywordRuleStore.importJson`) | `.../postfilter/AccountKeywordRuleExchange.java` |
+| Back door (import/export files; import logic is `AccountKeywordRuleStore.importJson`) | `.../postfilter/AccountKeywordRuleExchange.java` (PC side: private `my-tools/private/XPseudoMute/xpm.py`) |
+| Header Grok hidden (post model flag false) + "Ask Grok" in ⋮ (carrier `SendToGrokBot`) | `patches/.../misc/grokmenu/PostHeaderGrokMenuPatch.kt`, `extensions/.../newx/grok/GrokPostOption.java` |
 | Matching (keyword AND author; every post except replies to others) | `.../postfilter/AccountRuleMatcher.java` |
 | Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
 | Post ⋮ menu item (above Mute; carrier `ReactWithVideo`; author from `PostOptionsState`) | `.../postfilter/AccountTimelineHideOption.java` (registered with upstream's `newXPostOption`, state hook in `AccountKeywordFilterPatch.kt`) |
