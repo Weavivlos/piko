@@ -2,41 +2,44 @@ package app.crimera.patches.newx.misc.grokmenu
 
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.newx.misc.postoptions.newXPostOption
+import app.crimera.patches.newx.models.fieldForBooleanToStringLabel
 import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.literal
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.resource.ResourceType
-import app.morphe.patcher.resource.resourceId
+import app.morphe.patcher.string
 import app.morphe.patcher.util.getReference
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
-import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
-private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
-private const val FUNCTION0 = "Lkotlin/jvm/functions/Function0;"
-private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val GROK_ICON = "ic_vector_grok_icon"
-// Only the post header's Grok button logs this impression name (the other Grok-icon composable
-// with the same parameter tail is the profile "Imagine" button). fork-tools/build.py probe checks it.
-private const val HEADER_MARKER = "timeline_post"
+// The post model's flag that makes X draw the header Grok button (GraphQL grok_analysis_button).
+// fork-tools/build.py probe checks the label.
+private const val GROK_FLAG_LABEL = ", isGrokAnalysisButtonEnabled="
 private const val GROK_OPTION = "Lapp/morphe/extension/newx/grok/GrokPostOption;"
 // PostActionType carrier; must match GrokPostOption.CARRIER (fork-tools/build.py probe checks it).
 private const val GROK_CARRIER = "SendToGrokBot"
+
+private object GrokFlagModelFingerprint : Fingerprint(
+    definingClass = "Lcom/x/models/",
+    name = "toString",
+    returnType = "Ljava/lang/String;",
+    parameters = emptyList(),
+    filters = listOf(string(GROK_FLAG_LABEL)),
+)
 
 /**
  * Weavivlos fork: the post header Grok button sat right beside ⋮ and caught taps meant for ⋮.
  * This hides it and offers the same thing as "Ask Grok" in the ⋮ menu.
  *
- * Hiding: the header button composable (reads the Grok icon field, logs `timeline_post`, takes
- * (…, onClick: Function0, modifier: Modifier, Composer, Int)) returns at its entry and draws
- * nothing — the same as a post the server gives no Grok button. No Modifier is touched: in X's
- * post header any Modifier change is taken off the whole post column's width (padding and offset
- * both shifted the column ~45px left and cut avatars; see FORK.md, the Grok section).
+ * Hiding: every read of the post model's isGrokAnalysisButtonEnabled flag yields false, so X draws
+ * each post as it draws the posts the server gives no Grok button — its own layout, nothing moved.
+ * Not the header composable: changing its Modifier shifted the whole post column (2026/12/9-10),
+ * and returning at its entry left the timeline with no posts at all (12.43, 2026/12/10).
  */
 @Suppress("unused")
 val postHeaderGrokMenuPatch =
@@ -55,44 +58,36 @@ val postHeaderGrokMenuPatch =
         )
 
         execute {
-            val iconId = resourceId(ResourceType.DRAWABLE, GROK_ICON)
-            val iconFields =
-                Fingerprint(
-                    name = "<clinit>",
-                    returnType = "V",
-                    parameters = emptyList(),
-                    filters = listOf(literal(iconId)),
-                ).matchAll().map { match ->
-                    val literalIndex =
-                        requireExactlyOne("NewX $GROK_ICON literal in ${match.originalMethod}", match.instructionMatches).index
-                    val store =
-                        requireExactlyOne(
-                            "NewX $GROK_ICON field store in ${match.originalMethod}",
-                            match.method.instructions.drop(literalIndex + 1).take(4)
-                                .filter { it.opcode == Opcode.SPUT_OBJECT },
-                        )
-                    store.getReference<FieldReference>()?.toString()
-                        ?: throw PatchException("NewX $GROK_ICON field store has no field: $store")
-                }.distinct()
-            val iconField = requireExactlyOne("NewX $GROK_ICON icon field", iconFields)
+            val flag = requireExactlyOne("NewX post Grok flag model", GrokFlagModelFingerprint.matchAll())
+                .fieldForBooleanToStringLabel(GROK_FLAG_LABEL)
+            if (flag.type != "Z") throw PatchException("NewX Grok flag is not a boolean: $flag")
+            val flagRef = flag.toString()
 
-            val button =
-                requireExactlyOne(
-                    "NewX post header Grok button",
-                    Fingerprint(
-                        returnType = "V",
-                        custom = { method, _ ->
-                            method.parameterTypes.map { it.toString() }.takeLast(4) ==
-                                listOf(FUNCTION0, MODIFIER, COMPOSER, "I") &&
-                                method.implementation?.instructions?.let { code ->
-                                    code.any { it.opcode == Opcode.SGET_OBJECT && it.getReference<FieldReference>()?.toString() == iconField } &&
-                                        code.any { it.opcode == Opcode.CONST_STRING && it.getReference<StringReference>()?.string == HEADER_MARKER }
-                                } == true
-                        },
-                    ).matchAll(),
-                ).method
+            fun readsFlag(instruction: com.android.tools.smali.dexlib2.iface.instruction.Instruction) =
+                instruction.opcode == Opcode.IGET_BOOLEAN &&
+                    instruction.getReference<FieldReference>()?.toString() == flagRef
 
-            // Draw nothing: a composable that never touches its Composer is like one not called.
-            button.addInstructions(0, "return-void")
+            val readers = mutableListOf<String>()
+            classDefForEach { classDef ->
+                if (classDef.methods.any { m -> m.implementation?.instructions?.any(::readsFlag) == true }) {
+                    readers += classDef.type
+                }
+            }
+            if (readers.isEmpty()) throw PatchException("NewX Grok flag $flagRef is never read")
+
+            var patched = 0
+            for (type in readers) {
+                for (method in mutableClassDefBy(type).methods) {
+                    val indices = method.implementation?.instructions?.withIndex()
+                        ?.filter { (_, instruction) -> readsFlag(instruction) }?.map { it.index } ?: continue
+                    // Right after each read, the read register becomes false (iget-boolean's vA is <= v15).
+                    for (index in indices.sortedDescending()) {
+                        val register = (method.instructions[index] as TwoRegisterInstruction).registerA
+                        method.addInstructions(index + 1, "const/4 v$register, 0x0")
+                        patched++
+                    }
+                }
+            }
+            if (patched == 0) throw PatchException("NewX Grok flag reads were found but none patched")
         }
     }
