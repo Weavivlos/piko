@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 import org.json.JSONException;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -221,6 +222,131 @@ public class AccountKeywordFilterTest {
                 AccountKeywordTimelineFilter.surfaceOf("CONVERSATION"));
         assertEquals("FOLLOWING", AccountKeywordTimelineFilter.timelineTypeName(SampleType.FOLLOWING));
         assertEquals("", AccountKeywordTimelineFilter.timelineTypeName(null));
+    }
+
+    @Test
+    public void importMergeAddsNewRulesAndSkipsDuplicatesAndUnreadable() {
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
+        AccountKeywordRule existing = store.add("alice", "spoiler");
+        AccountKeywordRuleStore.ImportResult result = store.importJson("{\"version\":1,\"mode\":\"merge\",\"rules\":["
+                // same account (case, @) and same words: duplicate
+                + "{\"id\":\"x1\",\"account\":\"@ALICE\",\"keywords\":[\"SPOILER\"],\"enabled\":true},"
+                // new no-word rule, id taken from the file
+                + "{\"id\":\"x2\",\"account\":\"bob\",\"keywords\":[],\"enabled\":true},"
+                // words as one string, no id, no enabled: id made, enabled
+                + "{\"account\":\"carol\",\"keywords\":\"a\\nb\"},"
+                // same id as an existing rule: kept with a new id
+                + "{\"id\":\"" + existing.getId() + "\",\"account\":\"dave\",\"keywords\":[]},"
+                // unreadable: bad account, no account, not an object
+                + "{\"account\":\"bad name\",\"keywords\":[]},{\"keywords\":[]},42]}");
+
+        assertTrue(result.ok);
+        assertEquals(3, result.added);
+        assertEquals(1, result.duplicate);
+        assertEquals(3, result.invalid);
+        assertEquals(4, result.total);
+        List<AccountKeywordRule> rules = store.getRules();
+        assertEquals(existing.getId(), rules.get(0).getId());
+        assertEquals("x2", rules.get(1).getId());
+        assertTrue(rules.get(1).hidesAllPosts());
+        assertEquals(List.of("a", "b"), rules.get(2).getKeywords());
+        assertTrue(rules.get(2).isEnabled());
+        assertFalse(rules.get(3).getId().equals(existing.getId()));
+        assertEquals("ACCOUNT_KEYWORD", PostFilterMatcher.findMatchReason("anything", "bob", store.snapshot()));
+
+        // Importing the same file again changes nothing.
+        AccountKeywordRuleStore.ImportResult again = store.importJson(
+                "{\"rules\":[{\"account\":\"bob\",\"keywords\":[]}]}");
+        assertEquals(0, again.added);
+        assertEquals(1, again.duplicate);
+        assertEquals(4, store.getRules().size());
+    }
+
+    @Test
+    public void importMergeRemovesByIdFirst() {
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
+        AccountKeywordRule test = store.add("tester", "");
+        store.add("keep", "");
+        AccountKeywordRuleStore.ImportResult result = store.importJson(
+                "{\"version\":1,\"rules\":[],\"remove\":[\"" + test.getId() + "\",\"unknown\"]}");
+        assertTrue(result.ok);
+        assertEquals(1, result.removed);
+        assertEquals(1, store.getRules().size());
+        assertEquals("keep", store.getRules().get(0).getAccount());
+    }
+
+    @Test
+    public void importReplaceSwapsAllButNotWhenARuleIsUnreadable() {
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
+        store.add("alice", "one");
+        AccountKeywordRuleStore.ImportResult refused = store.importJson("{\"version\":1,\"mode\":\"replace\",\"rules\":["
+                + "{\"id\":\"r1\",\"account\":\"bob\",\"keywords\":[],\"enabled\":true},"
+                + "{\"account\":\"\",\"keywords\":[]}]}");
+        assertFalse(refused.ok);
+        assertEquals("alice", store.getRules().get(0).getAccount());
+
+        AccountKeywordRuleStore.ImportResult result = store.importJson("{\"version\":1,\"mode\":\"replace\",\"rules\":["
+                + "{\"id\":\"r1\",\"account\":\"bob\",\"keywords\":[],\"enabled\":false},"
+                + "{\"id\":\"r1\",\"account\":\"carol\",\"keywords\":[\"x\"],\"enabled\":true}]}");
+        assertTrue(result.ok);
+        assertEquals(2, result.total);
+        assertEquals(1, result.removed);
+        assertEquals("bob", store.getRules().get(0).getAccount());
+        assertFalse(store.getRules().get(0).isEnabled());
+        assertFalse(store.getRules().get(1).getId().equals("r1"));
+    }
+
+    @Test
+    public void brokenImportChangesNothing() {
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
+        store.add("alice", "one");
+        for (String broken : List.of("{\"rules\":[", "not json", "{\"version\":2,\"rules\":[]}",
+                "{\"mode\":\"wipe\",\"rules\":[]}", "{\"version\":1}")) {
+            AccountKeywordRuleStore.ImportResult result = store.importJson(broken);
+            assertFalse(broken, result.ok);
+            assertTrue(broken, result.error != null);
+        }
+        assertEquals(1, store.getRules().size());
+    }
+
+    @Test
+    public void inboxIsAppliedOnReadAndExportFollowsEveryChange() {
+        FakeExchange exchange = new FakeExchange();
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence(), exchange);
+        assertTrue(store.getRules().isEmpty());
+        assertEquals(1, exchange.exports.size()); // exported once after loading
+
+        exchange.pending = "{\"version\":1,\"mode\":\"merge\",\"rules\":[{\"account\":\"bob\",\"keywords\":[]}]}";
+        // Any read (timeline snapshot, settings list) picks the pushed file up.
+        assertTrue(store.snapshot().hasAccountKeywordRules());
+        assertTrue(exchange.lastResult.ok);
+        assertEquals(1, exchange.lastResult.added);
+        assertTrue(exchange.lastExport().contains("\"bob\""));
+
+        exchange.pending = "{broken";
+        assertEquals(1, store.getRules().size());
+        assertFalse(exchange.lastResult.ok);
+
+        store.add("carol", "x");
+        assertTrue(exchange.lastExport().contains("\"carol\""));
+    }
+
+    private static final class FakeExchange implements AccountKeywordRuleStore.Exchange {
+        String pending;
+        AccountKeywordRuleStore.ImportResult lastResult;
+        final List<String> exports = new ArrayList<>();
+
+        @Override public String poll() {
+            String value = pending;
+            pending = null;
+            return value;
+        }
+
+        @Override public void finished(AccountKeywordRuleStore.ImportResult result) { lastResult = result; }
+
+        @Override public void export(String serialized) { exports.add(serialized); }
+
+        String lastExport() { return exports.get(exports.size() - 1); }
     }
 
     private enum SampleType { FOLLOWING }
