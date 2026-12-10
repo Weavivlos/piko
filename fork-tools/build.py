@@ -2,7 +2,8 @@
 """Weavivlos/piko fork: build a patched X APK in one command (see FORK.md).
 
   python -X utf8 fork-tools/build.py all [--apkm X.apkm] [--keystore Morphe.keystore] [--run RUN_ID]
-  python -X utf8 fork-tools/build.py mpp  [--run RUN_ID]   # download patches-bundle of the latest green "Fork build"
+  python -X utf8 fork-tools/build.py mpp  [--run RUN_ID]   # download patches-bundle of the green "Fork build" for HEAD
+                                                           # (an older green run only if HEAD changed just *.md / fork-tools)
   python -X utf8 fork-tools/build.py apk  [--apkm X.apkm] [--disable "<patch name>"]  # Morphe CLI patch -> unsigned APK
   python -X utf8 fork-tools/build.py sign [--keystore K]   # zipalign + apksigner with Morphe Manager's key
   python -X utf8 fork-tools/build.py status                # what exists in the work dir
@@ -225,15 +226,31 @@ def apkm_version(path) -> Optional[Apkm]:
 
 # ---- steps ----
 
+def bundle_neutral(path: str) -> bool:
+    """Files that never change the patches bundle (.mpp)."""
+    return path.endswith(".md") or path.startswith("fork-tools/")
+
+
 def step_mpp():
     run_id = arg("--run")
     if not run_id:
+        # The green run must be for the local HEAD. Taking "the latest green run" built an APK
+        # without the new code while HEAD's run had failed (2026/12/10, back door). --run overrides.
+        # A green run for an older commit is fine when HEAD only changed files that do not go into
+        # the bundle (docs, fork-tools): no 4-minute CI wait after a doc commit.
+        head = git("rev-parse", "HEAD")[1].strip()
         out = subprocess.run(
-            ["gh", "run", "list", "-R", REPO, "-w", "fork_build.yml", "-s", "success", "-L", "1",
-             "--json", "databaseId,headSha"], capture_output=True, text=True)
+            ["gh", "run", "list", "-R", REPO, "-w", "fork_build.yml", "-s", "success",
+             "-L", "1", "--json", "databaseId,headSha"], capture_output=True, text=True)
         runs = parse_runs(out.stdout)
-        if not runs:
-            die("no successful Fork build run (push to feat/** first)")
+        changed = []
+        if runs and runs[0].head_sha != head:
+            code, diff = git("diff", "--name-only", runs[0].head_sha, head)
+            changed = parse_lines(diff) if code == 0 else ["(diff failed)"]
+        if not runs or [p for p in changed if not bundle_neutral(p)]:
+            die(f"no green Fork build for HEAD {head[:8]} (failed, running or not pushed): "
+                f"gh run list -R {REPO} -c {head[:8]}; wait with gh run watch <id> --exit-status, "
+                "fix and push, or pass --run <id> to build an older bundle on purpose")
         run_id = runs[0].run_id
     dest = os.path.join(BUILD, "mpp")
     # The artifact download took ~3 min (2026/12/7, 11.8 MB); reuse the bundle of the same run.
@@ -422,6 +439,8 @@ def selftest():
     assert apkm == Apkm("12.41.0-prod.01", "com.twitter.android"), apkm
     assert parse_apkm_info([]) is None and parse_apkm_info({"pname": "x"}) is None
     assert parse_lines(" a\n\nb \n") == ["a", "b"]
+    assert bundle_neutral("FORK.md") and bundle_neutral("fork-tools/build.py")
+    assert not bundle_neutral("extensions/newx/src/main/java/A.java") and not bundle_neutral("patches/x.kt")
     full = b"".join((bytes([len(t)]) + t.encode() + b"\x00") if exact else t.encode() for t, exact, _, _ in ANCHORS)
     assert missing_anchors([full]) == []
     gone = full.replace(b"repliedToUserScreenName=", b"repliedTo=")
