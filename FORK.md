@@ -205,8 +205,9 @@ Keep the keystore out of Git.
 
 **2026/12/10: the header Grok button is hidden and "Ask Grok" (Japanese 「Grokに聞く」) is in the ⋮
 menu** — `misc/grokmenu/PostHeaderGrokMenuPatch.kt` (every `iget-boolean` of the post model's
-`isGrokAnalysisButtonEnabled` flag is followed by `const/4 vA, 0` = X draws the post as one the server
-gave no Grok button; a first try with `return-void` at the header button composable's entry left the
+`isGrokAnalysisButtonEnabled` flag is followed by false (`Z` on 12.41 → `const/4 vA, 0`; a nullable
+`java.lang.Boolean` `v0.F` on 12.43, printed through a helper `w(sb, Long, label, Boolean, nextLabel)` →
+`sget-object vA, Boolean.FALSE`) = X draws the post as one the server gave no Grok button; a first try with `return-void` at the header button composable's entry left the
 timeline with NO posts on 12.43 — never stub a composable) + `extensions/.../newx/grok/GrokPostOption.java`
 (carrier `SendToGrokBot`, X's own PostActionType that the menu never lists; opens
 `https://x.com/i/grok?text=<post URL>` inside X = Grok screen with the link in the input).
