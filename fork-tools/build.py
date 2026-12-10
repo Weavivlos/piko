@@ -5,7 +5,8 @@
   python -X utf8 fork-tools/build.py mpp  [--run RUN_ID]   # download patches-bundle of the green "Fork build" for HEAD
                                                            # (an older green run only if HEAD changed just *.md / fork-tools)
   python -X utf8 fork-tools/build.py apk  [--apkm X.apkm] [--disable "<patch name>"]  # Morphe CLI patch -> unsigned APK
-  python -X utf8 fork-tools/build.py sign [--keystore K]   # zipalign + apksigner with Morphe Manager's key
+  python -X utf8 fork-tools/build.py sign [--keystore K] [--out NAME.apk]  # zipalign + apksigner with Morphe Manager's key
+                                                           # (--out for trial builds: keeps x-patched.apk for queued installs)
   python -X utf8 fork-tools/build.py status                # what exists in the work dir
   python -X utf8 fork-tools/build.py --selftest            # replay recorded outputs in fork-tools/fixtures
 
@@ -310,7 +311,9 @@ def step_sign():
         die(f"no keystore ({' or '.join(KEYSTORE_NAMES)}) in {WORK} "
             "(export it from Morphe Manager: Settings > Signing key > Export)")
     aligned = os.path.join(BUILD, "x-patched-aligned.apk")
-    signed = os.path.join(BUILD, "x-patched.apk")
+    # --out: a trial build (e.g. with --disable) must not overwrite x-patched.apk, which a queued
+    # phone_guard install (device offline) still points at (2026/12/10).
+    signed = os.path.join(BUILD, arg("--out") or "x-patched.apk")
     for f in (aligned, signed):
         if os.path.exists(f):
             os.remove(f)

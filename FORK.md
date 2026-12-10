@@ -201,7 +201,13 @@ so the APK updates the installed app in place (same signature);
 a different signature means uninstalling X, which loses the login and Piko settings.
 Keep the keystore out of Git.
 
-## Notes: the post header Grok button (2026/12/9: spaced from ⋮ by `PostHeaderGrokSpacingPatch`)
+## Notes: the post header Grok button (2026/12/9: spaced from ⋮ by `PostHeaderGrokSpacingPatch`; off by default since 2026/12/10)
+
+**2026/12/10: `PostHeaderGrokSpacingPatch` is `default = false`.** On X 12.43 its `offset(x=-16dp)`
+moved the whole post column ~45px left (avatars cut at the left edge; S25 screenshots with and
+without the patch) and the Grok–⋮ gap stayed the same — like the padding attempt. Any change to the
+header button's Modifier is taken off the post column's width in this layout, so do not retry
+offset/padding there; the planned alternative is hiding the header button (intent-ledger, on hold).
 
 Goal asked for: move the Grok button next to the post time ("@a · 42m [Grok]") so it is not right
 beside ⋮ (mis-taps). Findings in X 12.41.0 (names are obfuscated; how they were found is the stable part):

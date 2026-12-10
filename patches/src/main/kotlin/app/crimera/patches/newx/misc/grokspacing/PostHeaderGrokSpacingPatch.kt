@@ -60,6 +60,10 @@ val postHeaderGrokSpacingPatch =
     bytecodePatch(
         name = "NewX: Space the post header Grok button",
         description = "Moves the Grok button on posts away from the ⋮ menu button, against mis-taps.",
+        // Off by default since 2026/12/10: on X 12.43 the offset shifted the whole post column
+        // ~45px left (avatars cut at the screen edge, owner's report) and the Grok-⋮ gap did not
+        // change — the same failure as the padding attempt. Kept for a later re-try; enable with -e.
+        default = false,
     ) {
         unsupportedOnMount()
         compatibleWith(COMPATIBILITY_NEW_X)
