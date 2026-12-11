@@ -304,6 +304,80 @@ def step_apk():
         die("the account keyword patch was not applied")
 
 
+# cap: 外 Android の versionCode(符号つき32bit int の最大)2147483647。元の 12.19.1 もこの値で Play の更新を止めていた
+VERSION_CODE_MAX = 2147483647
+ANDROID_VERSION_CODE_RES = 0x0101021B   # android:versionCode in the resource map
+
+
+def _axml_str(data: bytes, off: int, utf8: bool) -> str:
+    if utf8:   # u16 length (1-2 bytes), u8 length (1-2 bytes), bytes
+        off += 2 if data[off] & 0x80 else 1
+        n = data[off]
+        if n & 0x80:
+            n, off = ((n & 0x7F) << 8) | data[off + 1], off + 2
+        else:
+            off += 1
+        return data[off:off + n].decode("utf-8", "replace")
+    n = int.from_bytes(data[off:off + 2], "little")
+    if n & 0x8000:
+        n, off = ((n & 0x7FFF) << 16) | int.from_bytes(data[off + 2:off + 4], "little"), off + 4
+    else:
+        off += 2
+    return data[off:off + 2 * n].decode("utf-16-le", "replace")
+
+
+def find_version_code(axml: bytes) -> Optional[tuple]:
+    """Binary AndroidManifest.xml -> (offset of the versionCode value, value) of the <manifest> element, or None.
+    Parsed once at the boundary: string pool + resource map + the first start tag (2026/12/11: OPPO had X at
+    versionCode 2147483647, so the 12.43 build (312430001) could only go in by uninstalling = losing the logins)."""
+    import struct
+    try:
+        if struct.unpack_from("<H", axml, 0)[0] != 0x0003:
+            return None
+        pos, strings, resids = struct.unpack_from("<H", axml, 2)[0], [], ()
+        while pos + 8 <= len(axml):
+            ctype, hsize, csize = struct.unpack_from("<HHI", axml, pos)
+            if csize < 8:
+                return None
+            if ctype == 0x0001:
+                count, _styles, flags, sstart = struct.unpack_from("<IIII", axml, pos + 8)
+                offs = struct.unpack_from(f"<{count}I", axml, pos + hsize)
+                strings = [_axml_str(axml, pos + sstart + o, bool(flags & 0x100)) for o in offs]
+            elif ctype == 0x0180:
+                resids = struct.unpack_from(f"<{(csize - hsize) // 4}I", axml, pos + hsize)
+            elif ctype == 0x0102:
+                _ns, name, astart, asize, acount = struct.unpack_from("<IIHHH", axml, pos + hsize)
+                if name >= len(strings) or strings[name] != "manifest":
+                    return None
+                for i in range(acount):
+                    a = pos + hsize + astart + i * asize
+                    _ans, aname, _raw, _size, _res0, dtype, val = struct.unpack_from("<IIIHBBI", axml, a)
+                    named = aname < len(strings) and strings[aname] == "versionCode"
+                    if (named or (aname < len(resids) and resids[aname] == ANDROID_VERSION_CODE_RES)) and dtype in (0x10, 0x11):
+                        return a + 16, val
+                return None
+            pos += csize
+    except (struct.error, IndexError):
+        return None
+    return None
+
+
+def bump_version_code(src: str, dst: str, code: int) -> int:
+    """Copy the APK with the manifest's versionCode set to `code` (other entries byte-identical, same compression).
+    Returns the old versionCode. Sign after this (the signature covers the manifest)."""
+    import struct
+    with zipfile.ZipFile(src) as zi:
+        axml = zi.read("AndroidManifest.xml")
+        hit = find_version_code(axml)
+        if not hit:
+            die("versionCode not found in AndroidManifest.xml")
+        new = axml[:hit[0]] + struct.pack("<I", code) + axml[hit[0] + 4:]
+        with zipfile.ZipFile(dst, "w") as zo:
+            for info in zi.infolist():
+                zo.writestr(info, new if info.filename == "AndroidManifest.xml" else zi.read(info), compress_type=info.compress_type)
+    return hit[1]
+
+
 def step_sign():
     unsigned = os.path.join(BUILD, "x-patched-unsigned.apk")
     if not os.path.exists(unsigned):
@@ -319,8 +393,18 @@ def step_sign():
     for f in (aligned, signed):
         if os.path.exists(f):
             os.remove(f)
-    if run([build_tool("zipalign.exe"), "-f", "-p", "4", unsigned, aligned], os.path.join(BUILD, "zipalign.log")):
+    # versionCode: max by default (like the 12.19.1 the phones started from), so an install never stops on
+    # VERSION_DOWNGRADE (= uninstall = logins and Piko settings lost) and Play cannot offer its own X over it.
+    want = arg("--version-code", "max")
+    src = unsigned
+    if want != "keep":
+        src = os.path.join(BUILD, "x-patched-vc.apk")
+        old = bump_version_code(unsigned, src, VERSION_CODE_MAX if want == "max" else int(want))
+        print(f"OK version-code {old} -> {VERSION_CODE_MAX if want == 'max' else int(want)}")
+    if run([build_tool("zipalign.exe"), "-f", "-p", "4", src, aligned], os.path.join(BUILD, "zipalign.log")):
         die("zipalign failed")
+    if src != unsigned:
+        os.remove(src)
     env = dict(os.environ, PIKO_KS_PASS=os.environ.get("PIKO_KEYSTORE_PASS", "Morphe"))
     code = run([build_tool("apksigner.bat"), "sign", "--ks", keystore, "--ks-key-alias", arg("--alias", "Morphe"),
                 "--ks-pass", "env:PIKO_KS_PASS", "--key-pass", "env:PIKO_KS_PASS", "--out", signed, aligned],
@@ -452,6 +536,30 @@ def selftest():
     assert [m[0] for m in missing_anchors([gone])] == ["repliedToUserScreenName="]
     renamed = full.replace(bytes([12]) + b"CONVERSATION\x00", bytes([13]) + b"CONVERSATION2\x00")
     assert [m[0] for m in missing_anchors([renamed])] == ["CONVERSATION"]
+    # versionCode in a binary manifest (UTF-16 string pool, like X's): found by name, and by resource id when names are stripped
+    import struct
+
+    def axml(names, vc_name_idx, value=312430001):
+        pool = b"".join(struct.pack("<H", len(s)) + s.encode("utf-16-le") + b"\0\0" for s in names)
+        offs, o = [], 0
+        for s in names:
+            offs.append(o); o += 2 + 2 * len(s) + 2
+        pool += b"\0" * (-len(pool) % 4)
+        sp_h = 28 + 4 * len(names)
+        sp = struct.pack("<HHIIIIII", 1, 28, sp_h + len(pool), len(names), 0, 0, sp_h, 0) + struct.pack(f"<{len(names)}I", *offs) + pool
+        rm = struct.pack("<HHI", 0x0180, 8, 8 + 4 * 2) + struct.pack("<II", 0x0101021C, ANDROID_VERSION_CODE_RES)
+        attr = struct.pack("<IIIHBBI", 0xFFFFFFFF, vc_name_idx, 0xFFFFFFFF, 8, 0, 0x10, value)
+        el = struct.pack("<HHIII", 0x0102, 16, 16 + 20 + 20, 1, 0xFFFFFFFF) + struct.pack("<IIHHHHHH", 0xFFFFFFFF, 2, 20, 20, 1, 0, 0, 0) + attr
+        body = sp + rm + el
+        return struct.pack("<HHI", 3, 8, 8 + len(body)) + body
+
+    m = axml(["versionName", "versionCode", "manifest"], 1)
+    off, val = find_version_code(m)
+    assert val == 312430001 and struct.unpack_from("<I", m, off)[0] == 312430001, (off, val)
+    stripped = axml(["", "", "manifest"], 1)          # name gone, resource map still says android:versionCode
+    assert find_version_code(stripped)[1] == 312430001
+    assert find_version_code(axml(["versionName", "other", "manifest"], 0)) is None   # android:versionName -> do not touch
+    assert find_version_code(b"junk") is None and find_version_code(m[:40]) is None
     print("selftest OK")
 
 

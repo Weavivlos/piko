@@ -144,6 +144,11 @@ so the APK updates the installed app in place (same signature);
 a different signature means uninstalling X, which loses the login and Piko settings.
 Keep the keystore out of Git.
 
+`build.py sign` sets the manifest's versionCode to 2147483647 by default (`--version-code keep|<n>`),
+like the Morphe-patched 12.19.1 the phones started from: a phone still on that build refuses any
+smaller versionCode (VERSION_DOWNGRADE even with `-d` or `pm uninstall -k`), and the max also keeps
+Play from offering its own X over the patched one.
+
 ## Notes: the post header Grok button (2026/12/9: spaced from ⋮ by `PostHeaderGrokSpacingPatch`; off by default since 2026/12/10)
 
 **2026/12/10: the header Grok button is hidden and "Ask Grok" (Japanese 「Grokに聞く」) is in the ⋮
