@@ -49,9 +49,9 @@ Nicknames (the owner's words for features):
   restarts and are included in Piko's *Backup and restore* file.
 - Hidden posts disappear from newly loaded timelines (pull to refresh after editing rules).
 - A thread's *Show more replies* row (返信をさらに表示) right after a hidden post goes with it
-. After a visible post it stays; pagination cursors are never removed.
+  (2026/12/12, same as XPseudoMute 0.2.1 on PC). After a visible post it stays; pagination cursors are never removed.
 
-### Back door: rules by file, without the settings screen (2026/12/10)
+### Back door: rules by file, without the settings screen
 
 Folder: X's app-specific external folder `/sdcard/Android/data/com.twitter.android/files/`
 (`AccountKeywordRuleExchange`). Only X and adb (shell, group `ext_data_rw`) can write there on
@@ -152,7 +152,7 @@ like the Morphe-patched 12.19.1 the phones started from: a phone still on that b
 smaller versionCode (VERSION_DOWNGRADE even with `-d` or `pm uninstall -k`), and the max also keeps
 Play from offering its own X over the patched one.
 
-## Notes: the post header Grok button (2026/12/9: spaced from ⋮ by `PostHeaderGrokSpacingPatch`; off by default since 2026/12/10)
+## Notes: the post header Grok button (spaced from ⋮ by `PostHeaderGrokSpacingPatch`; off by default)
 
 **2026/12/10: the header Grok button is hidden and "Ask Grok" (Japanese 「Grokに聞く」) is in the ⋮
 menu** — `misc/grokmenu/PostHeaderGrokMenuPatch.kt` (every `iget-boolean` of the post model's
