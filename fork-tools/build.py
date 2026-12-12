@@ -61,6 +61,8 @@ ANCHORS = (
     ("timeline_post", True, "patch", "PostHeaderGrokSpacingPatch (off by default): the post header Grok button"),
     (", isGrokAnalysisButtonEnabled=", False, "patch", "PostHeaderGrokMenuPatch: the post model's Grok button flag"),
     ("SendToGrokBot", True, "runtime", "GrokPostOption.CARRIER (post menu \"Ask Grok\" carrier)"),
+    ("TimelineCursor(cursorType=", False, "runtime", "AccountKeywordShowMore: thread cursor toString"),
+    ("ShowMore", True, "runtime", "AccountKeywordShowMore: the thread's \"Show more replies\" cursor type"),
     ("FOLLOWING", True, "runtime", "surfaceOf: timeline enum still exists"),
     ("NOTIFICATIONS", True, "runtime", "surfaceOf: NOTIFICATION prefix"),
     ("USER_PROFILE_POSTS_ONLY", True, "runtime", "surfaceOf: USER_PROFILE_ prefix"),

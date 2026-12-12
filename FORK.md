@@ -48,6 +48,8 @@ Nicknames (the owner's words for features):
 - Rules are stored in Piko's settings (`newx.content.account_keyword_filtering.*`), so they survive
   restarts and are included in Piko's *Backup and restore* file.
 - Hidden posts disappear from newly loaded timelines (pull to refresh after editing rules).
+- A thread's *Show more replies* row (返信をさらに表示) right after a hidden post goes with it
+  (2026/12/12, same as XPseudoMute 0.2.1 on PC). After a visible post it stays; pagination cursors are never removed.
 
 ### Back door: rules by file, without the settings screen (2026/12/10)
 
@@ -87,9 +89,10 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 | Header Grok hidden (post model flag false) + "Ask Grok" in ⋮ (carrier `SendToGrokBot`) | `patches/.../misc/grokmenu/PostHeaderGrokMenuPatch.kt`, `extensions/.../newx/grok/GrokPostOption.java` |
 | Matching (keyword AND author; every post except replies to others) | `.../postfilter/AccountRuleMatcher.java` |
 | Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
+| "Show more replies" after a hidden post (module `TimelineCursor(cursorType=ShowMore, …)`; drop decision in `NewXTimelineFilter.filterModule`, marked lines) | `.../timeline/AccountKeywordShowMore.java` |
 | Post ⋮ menu item (above Mute; carrier `ReactWithVideo`; author from `PostOptionsState`) | `.../postfilter/AccountTimelineHideOption.java` (registered with upstream's `newXPostOption`, state hook in `AccountKeywordFilterPatch.kt`) |
 | Why each behaviour exists (read before changing it) | `intent-ledger.md` |
-| Upstream files touched (a few lines each, every line marked `Weavivlos fork`) | `PostFilterRuleStore.java` (Snapshot carries an `AccountRuleMatcher`: field, `forAccountRules`, `has*Rules`), `PostFilterMatcher.java` (one delegating line + the overload taking a `ReplyProbe`), `NewXTimelineFilter.java` (`filterItem` passes the `ReplyProbe`, built only when account rules exist), `NewXSettingsHost.java` (backup), `values/newx/strings.xml` |
+| Upstream files touched (a few lines each, every line marked `Weavivlos fork`) | `PostFilterRuleStore.java` (Snapshot carries an `AccountRuleMatcher`: field, `forAccountRules`, `has*Rules`), `PostFilterMatcher.java` (one delegating line + the overload taking a `ReplyProbe`), `NewXTimelineFilter.java` (`filterItem` passes the `ReplyProbe`, built only when account rules exist; `filterModule` drops a `ShowMore` cursor right after a hidden post), `NewXSettingsHost.java` (backup), `values/newx/strings.xml` |
 | Japanese strings | `patches/src/main/resources/addresources/values-ja-rJP/newx/strings.xml` |
 | Tests | `extensions/newx/src/test/java/app/morphe/extension/newx/postfilter/AccountKeywordFilterTest.java`, `.../timeline/AccountKeywordTraversalTest.java` (through the real traversal) |
 | CI (tests + `.mpp`) | `.github/workflows/fork_build.yml` |

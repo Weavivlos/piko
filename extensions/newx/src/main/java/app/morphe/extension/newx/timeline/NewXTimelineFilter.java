@@ -1076,6 +1076,7 @@ private static Object filterTimelineItems(
         List<Object> filteredChildren = null;
         Set<Object> removedPostIds = null;
         boolean changed = false;
+        boolean dropShowMore = false; // Weavivlos fork: a thread's "Show more replies" right after a post the account filter hid
         for (int childIndex = 0; childIndex < originalChildren.size(); childIndex++) {
             Object originalChild = originalChildren.get(childIndex);
             if (originalChild == null) {
@@ -1123,6 +1124,11 @@ private static Object filterTimelineItems(
                 if (filteredChildren != null) filteredChildren.add(originalChild);
                 continue;
             }
+            if (ruleSnapshot != null && ruleSnapshot.hasAccountKeywordRules()) { // Weavivlos fork
+                boolean post = modelAccess.isPost(originalItem); // Weavivlos fork
+                if (!post && dropShowMore && AccountKeywordShowMore.isShowMoreCursor(originalItem)) result = FilterResult.remove(); // Weavivlos fork
+                dropShowMore = post ? result.remove : false; // Weavivlos fork
+            } // Weavivlos fork
 
             if (conversationRootId != null
                     && filterVerified
