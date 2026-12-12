@@ -49,7 +49,7 @@ Nicknames (the owner's words for features):
   restarts and are included in Piko's *Backup and restore* file.
 - Hidden posts disappear from newly loaded timelines (pull to refresh after editing rules).
 - A thread's *Show more replies* row (返信をさらに表示) right after a hidden post goes with it
-  (2026/12/12, same as XPseudoMute 0.2.1 on PC). After a visible post it stays; pagination cursors are never removed.
+. After a visible post it stays; pagination cursors are never removed.
 
 ### Back door: rules by file, without the settings screen (2026/12/10)
 
@@ -182,7 +182,7 @@ beside ⋮ (mis-taps). Findings in X 12.41.0 (names are obfuscated; how they wer
 - `com/x/urt/items/post/grok/` is the "Download Grok" / "Edit with Grok" CTAs under posts, not this button.
 - Upstream has the string `piko_newx_hide_grok_*` ("Hide Grok buttons") but no patch using it on this branch.
 
-Chosen: space (2026/12/9). `misc/grokspacing/PostHeaderGrokSpacingPatch.kt` finds the button by the Grok
+Chosen: space. `misc/grokspacing/PostHeaderGrokSpacingPatch.kt` finds the button by the Grok
 icon field + the string `timeline_post` + the parameter tail (Function0, Modifier, Composer, Int), and makes
 the composable's *local copy* of its Modifier `offset(x = -16.dp)`: drawing and touch area move left, layout
 does not, so a 16dp dead zone opens before ⋮. Never the parameter: the restart lambda passes it back, so
