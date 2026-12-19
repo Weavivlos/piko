@@ -41,6 +41,25 @@ public class AccountKeywordTraversalTest {
         assertEquals(List.of(replyToBob, replyUnknownTarget, other), filtered);
     }
 
+    /** Timelines (home, lists, search...): the account's replies to others are hidden too (2026/12/19). */
+    @Test
+    public void timelinesHideEveryPostOfTheAccountIncludingRepliesToOthers() {
+        PostFilterRuleStore.Snapshot snapshot = PostFilterRuleStore.Snapshot.forAccountRules(
+                AccountRuleMatcher.of(Map.of(), Set.of("alice")).hidingRepliesToOthers());
+        Post own = new Post("alice", "hello", null, null);
+        Post selfThread = new Post("alice", "part 2", 10L, "alice");
+        Post replyToBob = new Post("alice", "@bob thanks", 11L, "bob");
+        Post replyUnknownTarget = new Post("alice", "@x hi", 12L, null);
+        // Only the author counts: carol's reply to alice stays.
+        Post carolToAlice = new Post("carol", "@alice hi", 13L, "alice");
+        Post other = new Post("carol", "hello", null, null);
+
+        List<Object> input = new ArrayList<>(List.of(own, selfThread, replyToBob, replyUnknownTarget, carolToAlice, other));
+        Object filtered = NewXTimelineFilter.filterPostsByKeyword(input, true, snapshot, MODELS);
+
+        assertEquals(List.of(carolToAlice, other), filtered);
+    }
+
     @Test
     public void keywordRulesKeepTheirBehaviour() {
         PostFilterRuleStore.Snapshot snapshot =

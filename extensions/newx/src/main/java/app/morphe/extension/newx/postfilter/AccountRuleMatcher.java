@@ -19,8 +19,12 @@ import java.util.Set;
  *
  * <ul>
  *   <li>Keyword rule: hidden when the author AND a keyword match ({@code ACCOUNT_KEYWORD}).</li>
- *   <li>Rule without keywords: every post, repost and quote of the author is hidden, except its
- *       replies to other accounts ({@code ACCOUNT_ALL}, see {@link AccountKeywordReplies}).</li>
+ *   <li>Rule without keywords: every post, repost and quote of the author is hidden
+ *       ({@code ACCOUNT_ALL}). On timelines (home, lists, search...) its replies are hidden too
+ *       ({@link #hidingRepliesToOthers()}); on the screens behind a switch (post detail,
+ *       notifications, profile) its replies to other accounts stay ({@link AccountKeywordReplies}).
+ *       Only the author counts: someone else's reply to the account is not hidden by the rule
+ *       (2026/12/19 本人).</li>
  * </ul>
  * The author of a repost is the account that reposted (X's ContextualPost canonical post).
  */
@@ -32,10 +36,37 @@ public final class AccountRuleMatcher {
 
     private final Map<String, PhraseMatcher> keywordMatchers;
     private final Set<String> allPostAccounts;
+    /** false for timelines: every-post rules hide the account's replies to others as well. */
+    private final boolean keepRepliesToOthers;
+    private volatile AccountRuleMatcher hidingReplies;
 
-    private AccountRuleMatcher(Map<String, PhraseMatcher> keywordMatchers, Set<String> allPostAccounts) {
+    private AccountRuleMatcher(
+            Map<String, PhraseMatcher> keywordMatchers,
+            Set<String> allPostAccounts,
+            boolean keepRepliesToOthers
+    ) {
         this.keywordMatchers = keywordMatchers;
         this.allPostAccounts = allPostAccounts;
+        this.keepRepliesToOthers = keepRepliesToOthers;
+    }
+
+    /**
+     * The same rules for timelines: an every-post rule also hides the account's replies to other
+     * accounts (the reply probe is never asked). Cached so the snapshot built from it keeps one
+     * identity for the traversal memo.
+     */
+    public AccountRuleMatcher hidingRepliesToOthers() {
+        if (!keepRepliesToOthers) return this;
+        AccountRuleMatcher variant = hidingReplies;
+        if (variant == null) {
+            variant = new AccountRuleMatcher(keywordMatchers, allPostAccounts, false);
+            hidingReplies = variant;
+        }
+        return variant;
+    }
+
+    public boolean keepsRepliesToOthers() {
+        return keepRepliesToOthers;
     }
 
     /**
@@ -68,7 +99,8 @@ public final class AccountRuleMatcher {
         if (matchers.isEmpty() && allAccounts.isEmpty()) return null;
         return new AccountRuleMatcher(
                 Collections.unmodifiableMap(matchers),
-                Collections.unmodifiableSet(allAccounts)
+                Collections.unmodifiableSet(allAccounts),
+                true
         );
     }
 
@@ -85,7 +117,7 @@ public final class AccountRuleMatcher {
         if (authorScreenName == null || authorScreenName.isEmpty()) return null;
         String account = AccountKeywordRule.normalizeAccount(authorScreenName);
         if (allPostAccounts.contains(account)
-                && (replyProbe == null || !replyProbe.isReplyToOtherAccount())) {
+                && (!keepRepliesToOthers || replyProbe == null || !replyProbe.isReplyToOtherAccount())) {
             return "ACCOUNT_ALL";
         }
         PhraseMatcher keywords = keywordMatchers.get(account);

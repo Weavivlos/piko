@@ -20,10 +20,11 @@ public final class AccountKeywordTimelineFilter {
         try {
             AccountKeywordRuleStore store = AccountKeywordRuleStore.shared();
             if (!store.isEnabled()) return timelineItems;
-            PostFilterRuleStore.Snapshot snapshot = store.snapshot();
-            if (!snapshot.hasAccountKeywordRules()) return timelineItems;
+            if (!store.snapshot().hasAccountKeywordRules()) return timelineItems;
             AccountKeywordRuleStore.Surface surface = surfaceOf(timelineTypeName(timelineType));
             if (!store.isSurfaceEnabled(surface)) return timelineItems;
+            // Timelines hide every-post accounts' replies too; switch screens keep replies to others.
+            PostFilterRuleStore.Snapshot snapshot = store.snapshotFor(surface);
             return NewXTimelineFilter.filterPostsByKeyword(timelineItems, true, snapshot);
         } catch (RuntimeException exception) {
             // Never break the timeline: on any failure show it unfiltered.

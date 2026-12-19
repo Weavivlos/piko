@@ -10,8 +10,9 @@ import java.util.Set;
 
 /**
  * One account-scoped rule: hide posts written by {@link #getAccount()} whose text contains any of
- * {@link #getKeywords()}; with no keywords, hide every post, repost and quote of the account except
- * its replies to other accounts ({@link AccountKeywordReplies}).
+ * {@link #getKeywords()}; with no keywords, hide every post, repost and quote of the account, on
+ * timelines its replies too (switch screens keep its replies to other accounts, see
+ * {@link AccountRuleMatcher} and {@link AccountKeywordReplies}).
  *
  * <p>Unlike {@link PostFilterRule}, which matches a phrase against every post or every
  * username, a keyword rule only fires when both the author and the keyword match (AND).

@@ -116,6 +116,9 @@ public final class AccountKeywordRuleStore {
     private final Exchange exchange;
     private volatile List<AccountKeywordRule> cachedRules;
     private volatile PostFilterRuleStore.Snapshot cachedSnapshot;
+    // Timeline variant of cachedSnapshot and the snapshot it was built from (rebuilt when rules change).
+    private volatile PostFilterRuleStore.Snapshot cachedTimelineSnapshot;
+    private volatile PostFilterRuleStore.Snapshot timelineSnapshotSource;
     private volatile boolean loaded;
 
     AccountKeywordRuleStore(Persistence persistence) {
@@ -142,6 +145,26 @@ public final class AccountKeywordRuleStore {
         ensureLoaded();
         checkInbox();
         return cachedSnapshot;
+    }
+
+    /**
+     * Matcher input for one surface. Timelines hide every-post accounts' replies to others too;
+     * post detail, notifications and profile keep them (2026/12/19 本人: TL では返信も隠す、
+     * 詳細・通知はスイッチ既定オフで表示、オンにした画面は他人への返信を残す).
+     */
+    public PostFilterRuleStore.Snapshot snapshotFor(Surface surface) {
+        PostFilterRuleStore.Snapshot snapshot = snapshot();
+        if (surface != Surface.TIMELINE || snapshot == null || !snapshot.hasAccountKeywordRules()) {
+            return snapshot;
+        }
+        PostFilterRuleStore.Snapshot timeline = cachedTimelineSnapshot;
+        if (timeline == null || timelineSnapshotSource != snapshot) {
+            timeline = PostFilterRuleStore.Snapshot.forAccountRules(
+                    snapshot.accountRules().hidingRepliesToOthers());
+            cachedTimelineSnapshot = timeline;
+            timelineSnapshotSource = snapshot;
+        }
+        return timeline;
     }
 
     /** Applies a pushed import file if there is one (timeline loads, settings screen, ⋮ menu). */

@@ -15,7 +15,8 @@ import app.morphe.extension.shared.Utils;
  * Weavivlos fork: "Hide @name from timelines" in a post's ⋮ menu, placed right above "Mute @name".
  *
  * <p>Tapping it adds an account rule without words (every post and repost of the account is
- * hidden, its replies to other accounts stay), or removes that rule when it already exists.
+ * hidden from timelines, replies included; see {@link AccountRuleMatcher}), or removes that rule
+ * when it already exists.
  * The menu is built by upstream's post-option hooks ({@code newXPostOption}); this class only
  * decides where the item goes, its label and what it does.</p>
  *

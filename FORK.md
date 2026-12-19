@@ -4,8 +4,8 @@ Fork of [crimera/piko](https://github.com/crimera/piko) (branch `x-lite`, the Ne
 are released as [crimera/piko-newx](https://github.com/crimera/piko-newx)) with one extra patch:
 
 **NewX: Filter posts by account keyword** — hide posts written by a specific account that contain
-specific words, e.g. `@A`: "foo", "bar" / `@B`: "baz"; or, with no words, every post and repost
-of the account except its replies to other accounts (`@C`: all).
+specific words, e.g. `@A`: "foo", "bar" / `@B`: "baz"; or, with no words, every post, repost
+and reply of the account on timelines (`@C`: all).
 
 Upstream's *Filter posts by keyword* (Piko settings > Content > Post filtering) matches a phrase
 against **every** post, or against **every** username (OR). It cannot say "only @A's posts that
@@ -17,7 +17,8 @@ upstream `x-lite`.
 
 Nicknames (the owner's words for features):
 - 「疑似ミュート」(pseudo-mute) = the no-word rule / the ⋮ item *Hide @name from timelines*: the
-  account disappears from timelines like X's mute, but its replies stay visible.
+  account disappears from timelines (replies included), but post detail and notifications still
+  show it.
 
 ## Using it
 
@@ -26,9 +27,12 @@ Nicknames (the owner's words for features):
 - `+` adds a rule: one account (`@name`) and its words, one per line (`,` `、` also split).
   Several rules for the same account are merged. Each rule has an on/off switch; tap to edit or remove.
 - **Leave the words empty** to hide every post, repost and quote of the account (list shows
-  "All posts and reposts"). Replies to other accounts stay visible; replies to itself (self-thread
-  continuations) are hidden as part of its own post. A keyword rule for the same account still
-  applies to its replies.
+  "All posts and reposts"). On the **always** timelines (below) its replies are hidden too, to
+  anyone. On the switch screens (post detail, notifications, profile; off by default, so these
+  show the account) its replies to other accounts stay visible and only its own posts, reposts
+  and self-thread continuations go. Only the author counts: other people's replies *to* the
+  account are never hidden by the rule. A keyword rule for the same account still applies to
+  its replies everywhere.
 - **From a post**: the post's ⋮ menu has *Hide @name from timelines* (Japanese: @nameさんをTL非表示)
   right above *Mute @name*. It adds the no-word rule for that account (and turns the filter on);
   on an account that already has one it reads *Show @name in timelines* and removes it.
@@ -41,7 +45,9 @@ Nicknames (the owner's words for features):
 - Reply detection (`AccountKeywordReplies`): `repliedPostId` bridge (upstream) → if set, the
   timeline item's toString `CanonicalPost(..., repliedToUserScreenName=...)` (first `canonicalPost`)
   is compared with the author. Unknown target = reply to someone else (kept). Runs only for
-  replies by accounts with a no-word rule.
+  replies by accounts with a no-word rule, and only on the switch screens: timelines use
+  `AccountKeywordRuleStore.snapshotFor(TIMELINE)` (`AccountRuleMatcher.hidingRepliesToOthers()`),
+  which never asks.
 - Where it applies: home (Following / For you), lists, search, communities, bookmarks and every
   other timeline **always**. Three switches (off by default) extend it to
   notifications, profiles (`USER_PROFILE_*`) and post detail/replies (`CONVERSATION`).
@@ -87,7 +93,7 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 | Settings screen | `.../postfilter/AccountKeywordFilterFragment.java`, `AccountKeywordRuleAdapter.java` |
 | Back door (import/export files; import logic is `AccountKeywordRuleStore.importJson`) | `.../postfilter/AccountKeywordRuleExchange.java` (PC side: private `my-tools/private/XPseudoMute/xpm.py`) |
 | Header Grok hidden (post model flag false) + "Ask Grok" in ⋮ (carrier `SendToGrokBot`) | `patches/.../misc/grokmenu/PostHeaderGrokMenuPatch.kt`, `extensions/.../newx/grok/GrokPostOption.java` |
-| Matching (keyword AND author; every post except replies to others) | `.../postfilter/AccountRuleMatcher.java` |
+| Matching (keyword AND author; every post, on timelines replies too: `hidingRepliesToOthers`) | `.../postfilter/AccountRuleMatcher.java` |
 | Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
 | "Show more replies" after a hidden post (module `TimelineCursor(cursorType=ShowMore, …)`; drop decision in `NewXTimelineFilter.filterModule`, marked lines) | `.../timeline/AccountKeywordShowMore.java` |
 | Post ⋮ menu item (above Mute; carrier `ReactWithVideo`; author from `PostOptionsState`) | `.../postfilter/AccountTimelineHideOption.java` (registered with upstream's `newXPostOption`, state hook in `AccountKeywordFilterPatch.kt`) |

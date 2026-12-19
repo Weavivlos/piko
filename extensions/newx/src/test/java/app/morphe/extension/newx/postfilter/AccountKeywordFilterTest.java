@@ -2,7 +2,9 @@ package app.morphe.extension.newx.postfilter;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -100,6 +102,32 @@ public class AccountKeywordFilterTest {
         store.add("alice", "spoiler");
         assertEquals("ACCOUNT_KEYWORD",
                 PostFilterMatcher.findMatchReason("@bob spoiler", "alice", store.snapshot(), () -> true));
+    }
+
+    /** 2026/12/19 本人: timelines hide the replies too; post detail, notifications and profile keep them. */
+    @Test
+    public void timelineSurfaceHidesRepliesToOthersToo() {
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
+        store.add("alice", "");
+        PostFilterRuleStore.Snapshot timeline = store.snapshotFor(AccountKeywordRuleStore.Surface.TIMELINE);
+
+        assertEquals("ACCOUNT_ALL", PostFilterMatcher.findMatchReason("@bob thanks", "alice", timeline, () -> {
+            throw new AssertionError("timelines must not ask the reply probe");
+        }));
+        assertNull(PostFilterMatcher.findMatchReason("@alice hi", "carol", timeline, () -> true));
+        for (AccountKeywordRuleStore.Surface surface : new AccountKeywordRuleStore.Surface[]{
+                AccountKeywordRuleStore.Surface.POST_DETAIL,
+                AccountKeywordRuleStore.Surface.NOTIFICATIONS,
+                AccountKeywordRuleStore.Surface.PROFILE}) {
+            assertSame(store.snapshot(), store.snapshotFor(surface));
+            assertNull(PostFilterMatcher.findMatchReason("@bob thanks", "alice", store.snapshotFor(surface), () -> true));
+        }
+        // Stable identity for the traversal memo until the rules change.
+        assertSame(timeline, store.snapshotFor(AccountKeywordRuleStore.Surface.TIMELINE));
+        store.add("dave", "");
+        PostFilterRuleStore.Snapshot rebuilt = store.snapshotFor(AccountKeywordRuleStore.Surface.TIMELINE);
+        assertNotSame(timeline, rebuilt);
+        assertEquals("ACCOUNT_ALL", PostFilterMatcher.findMatchReason("@bob hi", "dave", rebuilt, () -> true));
     }
 
     @Test
