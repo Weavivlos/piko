@@ -359,6 +359,27 @@ public class AccountKeywordFilterTest {
         assertTrue(exchange.lastExport().contains("\"carol\""));
     }
 
+    @Test
+    public void httpResponseParserHandlesPlainChunkedAnd304() throws Exception {
+        byte[] plain = ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ok\":true,\"rev\":\"abc\"}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        AccountKeywordRuleExchange.HttpResponse r1 = AccountKeywordRuleExchange.parseHttpResponse(plain);
+        assertEquals(200, r1.status);
+        assertEquals("{\"ok\":true,\"rev\":\"abc\"}", r1.body);
+
+        byte[] chunked = ("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        AccountKeywordRuleExchange.HttpResponse r2 = AccountKeywordRuleExchange.parseHttpResponse(chunked);
+        assertEquals(200, r2.status);
+        assertEquals("hello world", r2.body);
+
+        byte[] notMod = ("HTTP/1.1 304 Not Modified\r\nX-XPM-Rev: abc\r\n\r\n")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        AccountKeywordRuleExchange.HttpResponse r3 = AccountKeywordRuleExchange.parseHttpResponse(notMod);
+        assertEquals(304, r3.status);
+        assertEquals("", r3.body);
+    }
+
     private static final class FakeExchange implements AccountKeywordRuleStore.Exchange {
         String pending;
         AccountKeywordRuleStore.ImportResult lastResult;
