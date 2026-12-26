@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 import app.morphe.extension.newx.settings.NewXLogger;
 import app.morphe.extension.shared.settings.BooleanSetting;
@@ -271,6 +272,57 @@ public final class AccountKeywordRuleStore {
             }
         } catch (JSONException exception) {
             return ImportResult.failed(mode, "broken JSON: " + exception.getMessage());
+        }
+    }
+
+    /**
+     * Makes the rules equal to the sync hub's list. {@code stillCurrent} is asked under the store's
+     * lock: false (the owner changed a rule while the request was running) changes nothing and
+     * returns null, so an unsent change is never overwritten. Existing rules keep their id and
+     * place (an open settings screen refers to rules by id); an equal list publishes nothing.
+     */
+    @Nullable
+    ImportResult applyRemote(String json, BooleanSupplier stillCurrent) {
+        ensureLoaded();
+        String mode = "replace";
+        Map<String, AccountKeywordRule> incoming = new LinkedHashMap<>();
+        try {
+            JSONArray rawRules = new JSONObject(json).optJSONArray("rules");
+            if (rawRules == null) return ImportResult.failed(mode, "no rules array");
+            for (int index = 0; index < rawRules.length(); index++) {
+                AccountKeywordRule rule = readImportedRule(rawRules.opt(index));
+                if (rule == null) return ImportResult.failed(mode, "unreadable rule; replace needs all");
+                incoming.put(ruleKey(rule), rule);
+            }
+        } catch (JSONException exception) {
+            return ImportResult.failed(mode, "broken JSON: " + exception.getMessage());
+        }
+        synchronized (lock) {
+            if (!stillCurrent.getAsBoolean()) return null;
+            List<AccountKeywordRule> updated = new ArrayList<>();
+            Set<String> ids = new LinkedHashSet<>();
+            boolean changed = false;
+            int removed = 0;
+            for (AccountKeywordRule rule : cachedRules) {
+                AccountKeywordRule remote = incoming.remove(ruleKey(rule));
+                if (remote == null) { // deleted elsewhere, or a second copy of the same rule
+                    removed++;
+                    changed = true;
+                    continue;
+                }
+                if (remote.isEnabled() != rule.isEnabled()) changed = true;
+                AccountKeywordRule kept = rule.withEnabled(remote.isEnabled());
+                ids.add(kept.getId());
+                updated.add(kept);
+            }
+            int added = incoming.size();
+            for (AccountKeywordRule rule : incoming.values()) {
+                AccountKeywordRule kept = ids.contains(rule.getId()) ? withNewId(rule) : rule;
+                ids.add(kept.getId());
+                updated.add(kept);
+            }
+            if (changed || added > 0) publish(updated);
+            return new ImportResult(true, mode, added, 0, removed, 0, updated.size(), null);
         }
     }
 

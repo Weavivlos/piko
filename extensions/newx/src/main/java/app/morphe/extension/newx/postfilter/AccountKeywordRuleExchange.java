@@ -28,7 +28,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import app.morphe.extension.newx.settings.NewXLogger;
 import app.morphe.extension.shared.Utils;
@@ -44,6 +47,7 @@ import app.morphe.extension.shared.Utils;
  *   left in place and not read again until it changes.</li>
  *   <li>{@value #RESULT_FILE}: the outcome of the last import (ok, counts, error, at).</li>
  *   <li>{@value #EXPORT_FILE}: the current rules, rewritten after loading and every change.</li>
+ *   <li>{@value #UNSENT_FILE}: exists while a change made here has not reached the sync hub.</li>
  * </ul>
  * Only X itself and adb (shell) can write there on Android 11+, so no other app can inject rules;
  * pushing a file needs no screen operation (no phone lock). Why: owner's request 2026/12/10.
@@ -53,22 +57,31 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
     static final String EXPORT_FILE = "piko-account-rules.json";
     static final String RESULT_FILE = "piko-account-rules.import-result.json";
     static final String SYNC_CONFIG_FILE = "piko-sync.json";
+    static final String UNSENT_FILE = "piko-sync-unsent";
     private static final long POLL_INTERVAL_MS = 2000;
     private static final long PULL_INTERVAL_MS = 30_000;
     private static final int CONNECT_TIMEOUT_MS = 3000;
     private static final int READ_TIMEOUT_MS = 6000;
     private static final int MAX_IMPORT_BYTES = 4 * 1024 * 1024;
+    // The hub PC restarts now and then (1-2 min). After the last step the next resume, change or
+    // app start tries again, so nothing keeps polling while the hub stays off.
+    static final long[] RETRY_DELAYS_MS = {5_000, 30_000, 120_000, 600_000};
 
     private final ExecutorService writer = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "PikoAccountRuleExport");
         thread.setDaemon(true);
         return thread;
     });
-    private final ExecutorService network = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "PikoAccountRuleSync");
-        thread.setDaemon(true);
-        return thread;
-    });
+    /** The HTTP call, replaceable in tests. */
+    interface Transport {
+        HttpResponse request(String method, String url, String token, String device, String rev,
+                             @Nullable String body) throws IOException;
+    }
+
+    private final ScheduledExecutorService network;
+    private final Transport transport;
+    private final Supplier<AccountKeywordRuleStore> store;
+    private final LongSupplier clock;
     @Nullable private File dir;
     private long lastPoll = -POLL_INTERVAL_MS;
     private long lastRemotePull = -PULL_INTERVAL_MS;
@@ -80,11 +93,37 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
     private volatile boolean hasExportedOnce;
     @Nullable private volatile String lastExported;
     @Nullable private volatile String lastRev;
-    private final AtomicInteger suppressPush = new AtomicInteger(0);
+    // A change made here that the hub has not confirmed. The file survives an app restart.
+    private final Object unsentLock = new Object(); // guards the three below and UNSENT_FILE
+    private boolean unsent;
+    private long changeCount;
+    private int retryStep;
+    // True on the thread that is applying rules from outside: those changes are not ours to send.
+    // Per thread, so the owner's own change during an import is still sent.
+    private final ThreadLocal<Boolean> applying = new ThreadLocal<>();
+
+    AccountKeywordRuleExchange() {
+        this(null, AccountKeywordRuleExchange::httpRequest, AccountKeywordRuleStore::shared,
+                SystemClock::elapsedRealtime, Executors.newSingleThreadScheduledExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "PikoAccountRuleSync");
+                    thread.setDaemon(true);
+                    return thread;
+                }));
+    }
+
+    AccountKeywordRuleExchange(@Nullable File dir, Transport transport,
+                               Supplier<AccountKeywordRuleStore> store, LongSupplier clock,
+                               ScheduledExecutorService network) {
+        this.dir = dir;
+        this.transport = transport;
+        this.store = store;
+        this.clock = clock;
+        this.network = network;
+    }
 
     @Override
     public synchronized String poll() {
-        long now = SystemClock.elapsedRealtime();
+        long now = clock.getAsLong();
         if (now - lastPoll < POLL_INTERVAL_MS) return null;
         lastPoll = now;
         File folder = folder();
@@ -106,7 +145,7 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
             String json = read(file);
             readModified = modified;
             readLength = length;
-            suppressPush.incrementAndGet();
+            applying.set(true);
             return json;
         } catch (IOException exception) {
             NewXLogger.printException(() -> "Could not read " + IMPORT_FILE, exception);
@@ -116,7 +155,7 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
 
     @Override
     public synchronized void finished(AccountKeywordRuleStore.ImportResult result) {
-        if (suppressPush.get() > 0) suppressPush.decrementAndGet();
+        applying.remove();
         File folder = folder();
         if (folder == null) return;
         if (result.ok) {
@@ -125,6 +164,9 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
             if (file.lastModified() == readModified && file.length() == readLength && !file.delete()) {
                 NewXLogger.printInfo(() -> "Could not delete " + IMPORT_FILE);
             }
+            // The pushed file may be older than the hub: read the hub again at the next resume.
+            lastRev = null;
+            lastRemotePull = clock.getAsLong() - PULL_INTERVAL_MS;
         } else {
             rejectedModified = readModified;
             rejectedLength = readLength;
@@ -146,9 +188,18 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
         String prev = lastExported;
         lastExported = serialized;
         if (first) {
-            pullRemoteAsync(folder, false);
-        } else if (suppressPush.get() == 0 && !serialized.equals(prev)) {
-            pushRemoteAsync(folder, serialized);
+            synchronized (unsentLock) {
+                unsent = new File(folder, UNSENT_FILE).isFile(); // left from before a restart
+            }
+            syncAsync(folder, true);
+        } else if (applying.get() == null && !serialized.equals(prev)) {
+            synchronized (unsentLock) {
+                changeCount++;
+                unsent = true;
+                retryStep = 0;
+                markUnsent(folder);
+            }
+            syncAsync(folder, true);
         }
     }
 
@@ -201,7 +252,7 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
                 try {
                     AccountKeywordRuleStore.shared().getRules(); // polls the inbox
                     File folder = folder();
-                    if (folder != null) pullRemoteAsync(folder, false);
+                    if (folder != null) onResumed(folder);
                 } catch (RuntimeException exception) {
                     NewXLogger.printException(() -> "Account keyword resume check failed", exception);
                 }
@@ -217,7 +268,10 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
 
     // ---- Optional HTTP sync configured via local piko-sync.json (never committed to repo) ----
     // File shape: {"url":"http://<host>:<port>/api/xpm-sync","token":"...","device":"s26"}
-    // No background polling: pushes on local rule changes and pulls at most once per 30s on resume.
+    // No background polling: sends local rule changes (retried until the hub has them) and reads the
+    // hub at most once per 30s on resume. A change is never forgotten: UNSENT_FILE stays until the
+    // hub answered, and the hub's list replaces ours only when nothing here is unsent.
+    // Why: on 2026/12/26 a rule added while the hub PC was restarting stayed on one phone forever.
     static final class SyncConfig {
         final String url;
         final String token;
@@ -254,63 +308,118 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
         }
     }
 
-    private void pushRemoteAsync(File folder, String serialized) {
-        network.execute(() -> {
-            SyncConfig cfg = readSyncConfig(folder);
-            if (cfg == null) return;
-            try {
-                HttpResponse res = httpRequest("POST", cfg.url, cfg.token, cfg.device, serialized);
-                if (res.status == 200 && !res.body.isEmpty()) {
-                    JSONObject obj = new JSONObject(res.body);
-                    String rev = obj.optString("rev", "");
-                    if (!rev.isEmpty()) lastRev = rev;
-                }
-            } catch (Exception exception) {
-                NewXLogger.printInfo(() -> "Account keyword sync push skipped: " + exception.getMessage());
+    private static void markUnsent(File folder) {
+        try {
+            File marker = new File(folder, UNSENT_FILE);
+            if (!marker.isFile() && !marker.createNewFile()) {
+                NewXLogger.printInfo(() -> "Could not create " + UNSENT_FILE);
             }
-        });
+        } catch (IOException exception) {
+            NewXLogger.printInfo(() -> "Could not create " + UNSENT_FILE + ": " + exception.getMessage());
+        }
     }
 
-    private void pullRemoteAsync(File folder, boolean force) {
-        long now = SystemClock.elapsedRealtime();
+    /** An unsent change goes out at once; reading the hub is limited to once per 30 s. */
+    void onResumed(File folder) {
+        boolean sending;
+        synchronized (unsentLock) {
+            retryStep = 0;
+            sending = unsent;
+        }
+        syncAsync(folder, sending);
+    }
+
+    private void syncAsync(File folder, boolean force) {
+        long now = clock.getAsLong();
         if (!force && now - lastRemotePull < PULL_INTERVAL_MS) return;
         lastRemotePull = now;
-        network.execute(() -> {
-            SyncConfig cfg = readSyncConfig(folder);
-            if (cfg == null) return;
-            try {
-                String targetUrl = cfg.url;
-                String rev = lastRev;
-                if (rev != null && !rev.isEmpty()) {
-                    targetUrl += (targetUrl.contains("?") ? "&" : "?") + "rev=" + URLEncoder.encode(rev, "UTF-8");
-                }
-                HttpResponse res = httpRequest("GET", targetUrl, cfg.token, cfg.device, null);
-                if (res.status == 304 || res.status != 200 || res.body.isEmpty()) return;
-                JSONObject obj = new JSONObject(res.body);
-                if (obj.optBoolean("unchanged", false)) return;
-                JSONObject data = obj.optJSONObject("data");
-                if (data == null || data.optJSONArray("rules") == null) return;
-                data.put("mode", "replace");
-                String nextRev = obj.optString("rev", "");
-                suppressPush.incrementAndGet();
-                try {
-                    AccountKeywordRuleStore.ImportResult ir = AccountKeywordRuleStore.shared().importJson(data.toString());
-                    if (ir.ok && !nextRev.isEmpty()) lastRev = nextRev;
-                } finally {
-                    suppressPush.decrementAndGet();
-                }
-            } catch (Exception exception) {
-                NewXLogger.printInfo(() -> "Account keyword sync pull skipped: " + exception.getMessage());
+        network.execute(() -> syncOnce(folder));
+    }
+
+    /** Network thread only. Sends our unsent change, or reads the hub when there is none. */
+    private void syncOnce(File folder) {
+        SyncConfig cfg = readSyncConfig(folder);
+        if (cfg == null) return;
+        boolean sending;
+        long seen;
+        synchronized (unsentLock) {
+            sending = unsent;
+            seen = changeCount;
+        }
+        try {
+            String known = lastRev;
+            String rev = known == null ? "" : known;
+            String body = sending ? lastExported : null;
+            String url = cfg.url;
+            if (body == null && !rev.isEmpty()) {
+                url += (url.contains("?") ? "&" : "?") + "rev=" + URLEncoder.encode(rev, "UTF-8");
             }
-        });
+            HttpResponse res = transport.request(body == null ? "GET" : "POST", url, cfg.token,
+                    cfg.device, rev, body);
+            if (res.status == 304 && body == null) return;
+            if (res.status != 200 || res.body.isEmpty()) throw new IOException("HTTP " + res.status);
+            JSONObject obj = new JSONObject(res.body);
+            if (obj.optBoolean("unchanged", false)) return;
+            JSONObject data = obj.optJSONObject("data");
+            if (data == null) throw new IOException("no data in the answer");
+            applying.set(true);
+            AccountKeywordRuleStore.ImportResult result;
+            try {
+                // The answer holds the other devices' changes too. The check runs under the store's lock.
+                result = store.get().applyRemote(data.toString(), () -> noChangeSince(seen));
+            } finally {
+                applying.remove();
+            }
+            if (result == null) return; // changed meanwhile: that change queued its own sync
+            if (!result.ok) throw new IOException("answer not applied: " + result.error);
+            String nextRev = obj.optString("rev", "");
+            lastRev = nextRev.isEmpty() ? null : nextRev;
+            if (sending) clearUnsent(folder, seen);
+        } catch (Exception exception) {
+            NewXLogger.printInfo(() -> "Account keyword sync skipped: " + exception.getMessage());
+            if (sending) retryLater(folder);
+        }
+    }
+
+    private boolean noChangeSince(long seen) {
+        synchronized (unsentLock) {
+            return changeCount == seen;
+        }
+    }
+
+    private void clearUnsent(File folder, long seen) {
+        synchronized (unsentLock) {
+            if (changeCount != seen) return; // a newer change is still on its way
+            unsent = false;
+            retryStep = 0;
+            File marker = new File(folder, UNSENT_FILE);
+            if (marker.isFile() && !marker.delete()) {
+                NewXLogger.printInfo(() -> "Could not delete " + UNSENT_FILE);
+            }
+        }
+    }
+
+    private void retryLater(File folder) {
+        int step;
+        synchronized (unsentLock) {
+            if (retryStep >= RETRY_DELAYS_MS.length) return;
+            step = retryStep++;
+        }
+        network.schedule(() -> {
+            boolean waiting;
+            synchronized (unsentLock) {
+                waiting = unsent;
+            }
+            if (waiting) syncOnce(folder);
+        }, RETRY_DELAYS_MS[step], TimeUnit.MILLISECONDS);
     }
 
     /**
      * Minimal HTTP/1.1 client: uses raw Socket for http:// (avoids Android 9+ cleartext policy
      * block when talking to a local/Tailscale hub) and HttpsURLConnection for https://.
      */
-    static HttpResponse httpRequest(String method, String urlStr, String token, String device, @Nullable String body)
-            throws IOException {
+    static HttpResponse httpRequest(String method, String urlStr, String token, String device, String rev,
+                                    @Nullable String body) throws IOException {
         URI uri = URI.create(urlStr);
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if ("https".equals(scheme)) {
@@ -320,6 +429,8 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
             conn.setRequestMethod(method);
             if (!token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);
             if (!device.isEmpty()) conn.setRequestProperty("X-Device", device);
+            conn.setRequestProperty("X-XPM-Proto", "2");
+            if (!rev.isEmpty()) conn.setRequestProperty("X-XPM-Rev", rev);
             if (body != null) {
                 byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                 conn.setDoOutput(true);
@@ -348,6 +459,10 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
         req.append("Connection: close\r\n");
         if (!token.isEmpty()) req.append("Authorization: Bearer ").append(token).append("\r\n");
         if (!device.isEmpty()) req.append("X-Device: ").append(device).append("\r\n");
+        // Proto 2 applies every answer and keeps unsent changes, so the hub may read the rev as
+        // "this phone started from exactly that list" when it tells additions from deletions.
+        req.append("X-XPM-Proto: 2\r\n");
+        if (!rev.isEmpty()) req.append("X-XPM-Rev: ").append(rev).append("\r\n");
         if (payload != null) {
             req.append("Content-Type: application/json; charset=utf-8\r\n");
             req.append("Content-Length: ").append(payload.length).append("\r\n");

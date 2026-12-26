@@ -9,15 +9,26 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONException;
+import org.json.JSONObject;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class AccountKeywordFilterTest {
+    @Rule public final TemporaryFolder temp = new TemporaryFolder();
+
     @Test
     public void hidesOnlyWhenAuthorAndKeywordBothMatch() {
         AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
@@ -378,6 +389,123 @@ public class AccountKeywordFilterTest {
         AccountKeywordRuleExchange.HttpResponse r3 = AccountKeywordRuleExchange.parseHttpResponse(notMod);
         assertEquals(304, r3.status);
         assertEquals("", r3.body);
+    }
+
+    @Test
+    public void remoteListKeepsIdsAndNeverOverwritesANewerChange() {
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
+        AccountKeywordRule alice = store.add("alice", "");
+        List<AccountKeywordRule> before = store.getRules();
+        assertNull(store.applyRemote("{\"rules\":[]}", () -> false));
+        assertSame(before, store.getRules());
+        // Same rules under other ids: nothing published, our id stays.
+        store.applyRemote("{\"rules\":[{\"id\":\"other\",\"account\":\"Alice\",\"keywords\":[]}]}", () -> true);
+        assertSame(before, store.getRules());
+        store.applyRemote("{\"rules\":[{\"id\":\"other\",\"account\":\"alice\",\"keywords\":[]},"
+                + "{\"id\":\"b\",\"account\":\"bob\",\"keywords\":[]}]}", () -> true);
+        assertEquals(2, store.getRules().size());
+        assertEquals(alice.getId(), store.getRules().get(0).getId());
+        store.applyRemote("{\"rules\":[{\"account\":\"bob\",\"keywords\":[]}]}", () -> true);
+        assertEquals(1, store.getRules().size());
+        assertEquals("bob", store.getRules().get(0).getAccount());
+    }
+
+    @Test
+    public void changeMadeWhileTheHubIsDownIsSentLater() throws Exception {
+        FakeHub hub = new FakeHub("alice");
+        FakePersistence persistence = new FakePersistence();
+        File dir = temp.newFolder();
+        Files.write(new File(dir, "piko-sync.json").toPath(),
+                "{\"url\":\"http://hub/api\",\"device\":\"s25\"}".getBytes(StandardCharsets.UTF_8));
+        File marker = new File(dir, AccountKeywordRuleExchange.UNSENT_FILE);
+
+        SyncedStore phone = new SyncedStore(dir, persistence, hub);
+        assertEquals(Set.of("alice"), phone.accounts()); // read at start
+        hub.down = true;
+        phone.store.add("bob", "");
+        phone.settle();
+        assertTrue(marker.isFile());
+        assertEquals(1, phone.network.getQueue().size()); // one retry waiting
+        assertEquals(Set.of("alice"), hub.accounts);
+
+        // Another device adds a rule, X restarts, the hub is back: nothing is lost on either side.
+        phone.network.shutdownNow();
+        hub.accounts.add("carol");
+        hub.down = false;
+        phone = new SyncedStore(dir, persistence, hub);
+        assertEquals(Set.of("alice", "bob", "carol"), phone.accounts());
+        assertEquals(Set.of("alice", "bob", "carol"), hub.accounts);
+        assertFalse(marker.isFile());
+
+        // Without a restart, coming back to the front sends it.
+        hub.down = true;
+        phone.store.add("dave", "");
+        phone.settle();
+        hub.down = false;
+        phone.exchange.onResumed(dir);
+        phone.settle();
+        assertTrue(hub.accounts.contains("dave"));
+        assertFalse(marker.isFile());
+        int posts = hub.posts;
+        phone.exchange.onResumed(dir);
+        phone.settle();
+        assertEquals(posts, hub.posts); // nothing unsent: no more POST
+        phone.network.shutdownNow();
+    }
+
+    /** A hub that unions what it gets; rev = the sorted list. */
+    private static final class FakeHub implements AccountKeywordRuleExchange.Transport {
+        final Set<String> accounts = new java.util.TreeSet<>();
+        volatile boolean down;
+        volatile int posts;
+
+        FakeHub(String... start) { accounts.addAll(List.of(start)); }
+
+        @Override
+        public AccountKeywordRuleExchange.HttpResponse request(String method, String url, String token,
+                String device, String rev, String body) throws IOException {
+            if (down) throw new IOException("connection refused");
+            try {
+                if (body != null) {
+                    posts++;
+                    for (AccountKeywordRule rule : AccountKeywordRuleStore.deserialize(body)) {
+                        accounts.add(rule.getNormalizedAccount());
+                    }
+                }
+                org.json.JSONArray rules = new org.json.JSONArray();
+                for (String account : accounts) {
+                    rules.put(new JSONObject().put("account", account).put("keywords", new org.json.JSONArray()));
+                }
+                return new AccountKeywordRuleExchange.HttpResponse(200, new JSONObject()
+                        .put("rev", String.join(",", accounts))
+                        .put("data", new JSONObject().put("rules", rules)).toString());
+            } catch (JSONException exception) {
+                throw new IOException(exception);
+            }
+        }
+    }
+
+    private static final class SyncedStore {
+        final ScheduledThreadPoolExecutor network = new ScheduledThreadPoolExecutor(1);
+        final AccountKeywordRuleExchange exchange;
+        final AccountKeywordRuleStore store;
+
+        SyncedStore(File dir, FakePersistence persistence, FakeHub hub) throws Exception {
+            AccountKeywordRuleStore[] holder = new AccountKeywordRuleStore[1];
+            exchange = new AccountKeywordRuleExchange(dir, hub, () -> holder[0], () -> 0L, network);
+            holder[0] = store = new AccountKeywordRuleStore(persistence, exchange);
+            store.getRules();
+            settle();
+        }
+
+        /** Waits for the queued request; a retry that is due later stays in the queue. */
+        void settle() throws Exception { network.submit(() -> { }).get(10, TimeUnit.SECONDS); }
+
+        Set<String> accounts() {
+            Set<String> names = new java.util.TreeSet<>();
+            for (AccountKeywordRule rule : store.getRules()) names.add(rule.getNormalizedAccount());
+            return names;
+        }
     }
 
     private static final class FakeExchange implements AccountKeywordRuleStore.Exchange {

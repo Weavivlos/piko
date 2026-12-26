@@ -69,6 +69,8 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 | `piko-account-rules.import.json` | PC (`adb push` to `….part`, then `adb shell mv`) | `{"version":1,"mode":"merge"\|"replace","rules":[{id,account,keywords,enabled}],"remove":["<id>"]}` |
 | `piko-account-rules.json` | X, after loading and after every change | the stored rules (`AccountKeywordRuleStore.serialize`, same as XPseudoMute's XPM_EXPORT) |
 | `piko-account-rules.import-result.json` | X, after each import | `{ok, mode, added, duplicate, removed, invalid, total, error?, filterEnabled, at}` |
+| `piko-sync.json` | PC (`xpm_hub.py setup-phones`) | sync hub address, token, device name; without it nothing is sent (never commit it) |
+| `piko-sync-unsent` | X | empty; exists while a rule changed on this phone has not reached the hub |
 
 - When: at the next rules read (timeline load, the settings screen, the post ⋮ menu) and whenever
   an X screen comes back to the front (`onActivityResumed`), at most one `stat` per 2 s. X not
@@ -81,6 +83,9 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
   string (split like the settings screen); `remove` ids are removed first.
   replace: every rule must be readable, else nothing changes (a half-read file must not wipe the list).
 - The import does not turn the filter on; the result's `filterEnabled` says whether it is on.
+- Sync hub (`piko-sync.json`): a change here is POSTed at once and retried (5 s, 30 s, 2 min, 10 min, then at every resume,
+  change and app start) until the hub answered; the answer is the merged list and is applied. Without an unsent change, a
+  resume reads the hub (at most once per 30 s, 304 when equal). The hub's list never replaces an unsent change.
 - PC side: `my-tools/private/XPseudoMute/xpm.py push|pull|remove|sync <s25|s26|s11>` (private repo).
 
 ## Files
