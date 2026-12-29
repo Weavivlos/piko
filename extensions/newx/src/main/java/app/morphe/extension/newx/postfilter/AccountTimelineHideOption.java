@@ -139,22 +139,21 @@ public final class AccountTimelineHideOption {
                 return true;
             }
             AccountKeywordRuleStore store = AccountKeywordRuleStore.shared();
-            List<String> removed = new ArrayList<>();
-            for (AccountKeywordRule rule : store.getRules()) {
-                if (rule.hidesAllPosts() && sameAccount(rule, account)) removed.add(rule.getId());
-            }
-            if (!removed.isEmpty()) {
-                for (String id : removed) store.remove(id);
+            Boolean hidden = store.toggleEveryPostHere(account);
+            if (hidden == null) {
                 Utils.showToastShort(japanese()
-                        ? "@" + account + " さんのTL非表示を解除しました"
-                        : "@" + account + " is shown in timelines again");
+                        ? "ログイン中のアカウントが分からないので、変えられませんでした"
+                        : "Could not identify the signed-in account; nothing changed");
+            } else if (!hidden) {
+                Utils.showToastShort(japanese()
+                        ? "@" + account + " さんのTL非表示を解除しました(いまのアカウントだけ)"
+                        : "@" + account + " is shown in timelines again (this account only)");
             } else {
-                store.add(account, "");
                 // The rule must work right away, even if the screen's master switch was off.
                 if (!store.isEnabled()) store.setEnabled(true);
                 Utils.showToastShort(japanese()
-                        ? "@" + account + " さんをTL非表示にしました(更新すると消えます)"
-                        : "@" + account + " is hidden from timelines (refresh to apply)");
+                        ? "@" + account + " さんをTL非表示にしました(いまのアカウントだけ。更新すると消えます)"
+                        : "@" + account + " is hidden from timelines (this account only; refresh to apply)");
             }
         } catch (RuntimeException exception) {
             NewXLogger.printException(() -> "Account timeline hide: updating the rule failed", exception);
@@ -189,15 +188,7 @@ public final class AccountTimelineHideOption {
     }
 
     static boolean hasEveryPostRule(String account) {
-        if (account == null) return false;
-        for (AccountKeywordRule rule : AccountKeywordRuleStore.shared().getRules()) {
-            if (rule.isEnabled() && rule.hidesAllPosts() && sameAccount(rule, account)) return true;
-        }
-        return false;
-    }
-
-    private static boolean sameAccount(AccountKeywordRule rule, String account) {
-        return rule.getNormalizedAccount().equals(AccountKeywordRule.normalizeAccount(account));
+        return account != null && AccountKeywordRuleStore.shared().hidesEveryPostHere(account);
     }
 
     private static boolean isCarrier(Object action) {

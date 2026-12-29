@@ -25,8 +25,18 @@ public final class AccountKeywordRule {
     private final List<String> keywords;
     private final List<String> normalizedKeywords;
     private final boolean enabled;
+    private final String viewer;
 
     public AccountKeywordRule(String id, String account, List<String> keywords, boolean enabled) {
+        this(id, account, keywords, enabled, "");
+    }
+
+    /**
+     * @param viewer numeric user id of the signed-in account the rule is for; "" = every account.
+     *               For the same target the signed-in account's rule wins over the shared one, so a
+     *               disabled one shows an account that a shared rule hides.
+     */
+    public AccountKeywordRule(String id, String account, List<String> keywords, boolean enabled, String viewer) {
         this.id = Objects.requireNonNull(id);
         this.account = stripAt(Objects.requireNonNull(account).trim());
         this.normalizedAccount = normalizeAccount(account);
@@ -44,6 +54,12 @@ public final class AccountKeywordRule {
         this.keywords = Collections.unmodifiableList(cleaned);
         this.normalizedKeywords = Collections.unmodifiableList(normalized);
         this.enabled = enabled;
+        this.viewer = viewer == null ? "" : viewer.trim();
+    }
+
+    /** Signed-in account (numeric user id) this rule is for, "" = every account. */
+    public String getViewer() {
+        return viewer;
     }
 
     public String getId() {
@@ -77,7 +93,7 @@ public final class AccountKeywordRule {
     }
 
     public AccountKeywordRule withEnabled(boolean newEnabled) {
-        return new AccountKeywordRule(id, account, keywords, newEnabled);
+        return new AccountKeywordRule(id, account, keywords, newEnabled, viewer);
     }
 
     /** "@Name" / " name " / "＠Name" all become "name". */

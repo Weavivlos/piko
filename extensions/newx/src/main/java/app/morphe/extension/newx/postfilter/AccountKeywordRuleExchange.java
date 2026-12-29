@@ -430,6 +430,7 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
             if (!token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);
             if (!device.isEmpty()) conn.setRequestProperty("X-Device", device);
             conn.setRequestProperty("X-XPM-Proto", "2");
+            conn.setRequestProperty("X-XPM-Viewer", "1"); // keeps rules per signed-in account
             if (!rev.isEmpty()) conn.setRequestProperty("X-XPM-Rev", rev);
             if (body != null) {
                 byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -462,6 +463,7 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
         // Proto 2 applies every answer and keeps unsent changes, so the hub may read the rev as
         // "this phone started from exactly that list" when it tells additions from deletions.
         req.append("X-XPM-Proto: 2\r\n");
+        req.append("X-XPM-Viewer: 1\r\n"); // keeps rules per signed-in account
         if (!rev.isEmpty()) req.append("X-XPM-Rev: ").append(rev).append("\r\n");
         if (payload != null) {
             req.append("Content-Type: application/json; charset=utf-8\r\n");

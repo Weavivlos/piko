@@ -71,7 +71,10 @@ final class AccountKeywordRuleAdapter extends BaseAdapter {
         }
 
         AccountKeywordRule rule = getItem(position);
-        row.account.setText("@" + rule.getAccount());
+        String scope = rule.getViewer().isEmpty() ? "shared"
+                : rule.getViewer().equals(CurrentAccount.id()) ? "this_account" : "other_account";
+        row.account.setText("@" + rule.getAccount() + "  ("
+                + StringRef.str("piko_newx_account_keyword_filtering_scope_" + scope) + ")");
         row.keywords.setText(rule.hidesAllPosts()
                 ? StringRef.str("piko_newx_account_keyword_filtering_all_posts")
                 : String.join(" / ", rule.getKeywords()));

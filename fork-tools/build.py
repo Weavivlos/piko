@@ -56,6 +56,7 @@ ANCHORS = (
     (", screenName=", False, "runtime", "upstream author bridge (TimelineTextModelAdapterPatch)"),
     ("PostOptionsState(showOptionsDialog=", False, "patch", "post menu state (upstream post options)"),
     (", postAuthor=", False, "runtime", "AccountTimelineHideOption: author of the open menu"),
+    ("current_user_id", True, "runtime", "CurrentAccount: X's stored signed-in account (rules per account)"),
     ("ReactWithVideo", True, "runtime", "AccountTimelineHideOption.CARRIER (post menu item carrier)"),
     ("Mute", True, "runtime", "AccountTimelineHideOption: item goes above Mute"),
     ("timeline_post", True, "patch", "PostHeaderGrokSpacingPatch (off by default): the post header Grok button"),

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import app.morphe.extension.newx.settings.NewXLogger;
 import app.morphe.extension.shared.settings.BooleanSetting;
@@ -115,6 +116,9 @@ public final class AccountKeywordRuleStore {
     private final Object lock = new Object();
     private final Persistence persistence;
     private final Exchange exchange;
+    private final Supplier<String> viewerSource;
+    // The signed-in account cachedSnapshot was built for (rebuilt when the account is switched).
+    private volatile String snapshotViewer = "";
     private volatile List<AccountKeywordRule> cachedRules;
     private volatile PostFilterRuleStore.Snapshot cachedSnapshot;
     // Timeline variant of cachedSnapshot and the snapshot it was built from (rebuilt when rules change).
@@ -127,8 +131,19 @@ public final class AccountKeywordRuleStore {
     }
 
     AccountKeywordRuleStore(Persistence persistence, Exchange exchange) {
+        this(persistence, exchange, () -> "");
+    }
+
+    AccountKeywordRuleStore(Persistence persistence, Exchange exchange, Supplier<String> viewerSource) {
         this.persistence = persistence;
         this.exchange = exchange;
+        this.viewerSource = viewerSource;
+    }
+
+    /** The signed-in account now (numeric user id), "" when unknown. */
+    String currentViewer() {
+        String viewer = viewerSource.get();
+        return viewer == null ? "" : viewer;
     }
 
     public static AccountKeywordRuleStore shared() {
@@ -145,7 +160,79 @@ public final class AccountKeywordRuleStore {
     public PostFilterRuleStore.Snapshot snapshot() {
         ensureLoaded();
         checkInbox();
-        return cachedSnapshot;
+        String viewer = currentViewer();
+        if (viewer.equals(snapshotViewer)) return cachedSnapshot;
+        synchronized (lock) {
+            snapshotViewer = viewer;
+            cachedSnapshot = buildSnapshot(rulesFor(cachedRules, viewer));
+            return cachedSnapshot;
+        }
+    }
+
+    /**
+     * Rules in force for one signed-in account: the shared ones plus its own. For the same target
+     * (account and words) only its own counts, enabled or not. "" = shared rules only.
+     */
+    static List<AccountKeywordRule> rulesFor(List<AccountKeywordRule> rules, String viewer) {
+        List<AccountKeywordRule> own = new ArrayList<>();
+        Set<String> overridden = new LinkedHashSet<>();
+        if (!viewer.isEmpty()) {
+            for (AccountKeywordRule rule : rules) {
+                if (!rule.getViewer().equals(viewer)) continue;
+                own.add(rule);
+                overridden.add(targetKey(rule));
+            }
+        }
+        List<AccountKeywordRule> result = new ArrayList<>();
+        for (AccountKeywordRule rule : rules) {
+            if (rule.getViewer().isEmpty() && !overridden.contains(targetKey(rule))) result.add(rule);
+        }
+        result.addAll(own);
+        return result;
+    }
+
+    /** Whether the signed-in account hides every post of {@code account}. */
+    boolean hidesEveryPostHere(String account) {
+        String normalized = AccountKeywordRule.normalizeAccount(account);
+        for (AccountKeywordRule rule : rulesFor(getRules(), currentViewer())) {
+            if (rule.isEnabled() && rule.hidesAllPosts() && rule.getNormalizedAccount().equals(normalized)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The ⋮ item: hides or shows {@code account} for the signed-in account only. Shared rules and
+     * other accounts' rules are never changed; a rule is stored only where it differs from the
+     * shared state (same as XPseudoMute's toggleNoWordRule).
+     *
+     * @return true = hidden now, false = shown now, null = signed-in account unknown, nothing changed
+     */
+    @Nullable
+    Boolean toggleEveryPostHere(String account) {
+        String viewer = currentViewer();
+        if (viewer.isEmpty()) return null;
+        boolean hide = !hidesEveryPostHere(account);
+        String normalized = AccountKeywordRule.normalizeAccount(account);
+        synchronized (lock) {
+            List<AccountKeywordRule> updated = new ArrayList<>();
+            boolean shared = false;
+            for (AccountKeywordRule rule : cachedRules) {
+                boolean same = rule.hidesAllPosts() && rule.getNormalizedAccount().equals(normalized);
+                if (same && rule.getViewer().equals(viewer)) continue;
+                if (same && rule.getViewer().isEmpty() && rule.isEnabled()) shared = true;
+                updated.add(rule);
+            }
+            if (shared != hide) {
+                AccountKeywordRule rule = new AccountKeywordRule(UUID.randomUUID().toString(), account,
+                        Collections.emptyList(), hide, viewer);
+                validate(rule);
+                updated.add(rule);
+            }
+            publish(updated);
+        }
+        return hide;
     }
 
     /**
@@ -347,7 +434,8 @@ public final class AccountKeywordRuleStore {
                 id.isEmpty() ? UUID.randomUUID().toString() : id,
                 account,
                 keywords,
-                value.optBoolean("enabled", true)
+                value.optBoolean("enabled", true),
+                value.optString("viewer", "")
         );
         try {
             validate(rule);
@@ -359,11 +447,16 @@ public final class AccountKeywordRuleStore {
 
     private static AccountKeywordRule withNewId(AccountKeywordRule rule) {
         return new AccountKeywordRule(UUID.randomUUID().toString(), rule.getAccount(),
-                rule.getKeywords(), rule.isEnabled());
+                rule.getKeywords(), rule.isEnabled(), rule.getViewer());
     }
 
-    /** Same rule = same account and the same set of words (XPseudoMute's ruleKey). */
+    /** Same rule = same signed-in account, account and set of words (XPseudoMute's ruleKey). */
     static String ruleKey(AccountKeywordRule rule) {
+        return rule.getViewer() + ':' + targetKey(rule);
+    }
+
+    /** Whom and what the rule hides, whichever signed-in account it is for. */
+    private static String targetKey(AccountKeywordRule rule) {
         List<String> words = new ArrayList<>(rule.getNormalizedKeywords());
         Collections.sort(words);
         return rule.getNormalizedAccount() + '\u0000' + String.join("\u0001", words);
@@ -431,11 +524,19 @@ public final class AccountKeywordRuleStore {
 
     private AccountKeywordRule save(@Nullable String id, String account, String keywords) {
         ensureLoaded();
+        // A new rule is for the signed-in account; an edited one stays with the account it was for.
+        String viewer = currentViewer();
+        if (id != null) {
+            for (AccountKeywordRule rule : cachedRules) {
+                if (rule.getId().equals(id)) viewer = rule.getViewer();
+            }
+        }
         AccountKeywordRule candidate = new AccountKeywordRule(
                 id == null ? UUID.randomUUID().toString() : id,
                 account == null ? "" : account,
                 AccountKeywordRule.splitKeywords(keywords),
-                true
+                true,
+                viewer
         );
         validate(candidate);
         synchronized (lock) {
@@ -464,6 +565,10 @@ public final class AccountKeywordRuleStore {
         if (!account.matches("[a-z0-9_]{1,50}")) {
             throw new ValidationException(ValidationError.INVALID_ACCOUNT);
         }
+        // An unreadable signed-in account must not widen the rule to every account.
+        if (!rule.getViewer().matches("([1-9][0-9]{0,19})?")) {
+            throw new ValidationException(ValidationError.INVALID_ACCOUNT);
+        }
         // No keywords is valid: the rule hides every post of the account (see AccountKeywordRule).
     }
 
@@ -473,7 +578,7 @@ public final class AccountKeywordRuleStore {
             if (loaded) return;
             List<AccountKeywordRule> rules = loadRules();
             cachedRules = rules;
-            cachedSnapshot = buildSnapshot(rules);
+            cachedSnapshot = buildSnapshot(rulesFor(rules, snapshotViewer));
             loaded = true;
             exportQuietly(serialize(rules));
         }
@@ -503,7 +608,7 @@ public final class AccountKeywordRuleStore {
         String serialized = serialize(frozen);
         persistence.writeRules(serialized);
         cachedRules = frozen;
-        cachedSnapshot = buildSnapshot(frozen);
+        cachedSnapshot = buildSnapshot(rulesFor(frozen, snapshotViewer));
         exportQuietly(serialized);
     }
 
@@ -540,6 +645,7 @@ public final class AccountKeywordRuleStore {
                 for (String keyword : rule.getKeywords()) keywords.put(keyword);
                 value.put("keywords", keywords);
                 value.put("enabled", rule.isEnabled());
+                if (!rule.getViewer().isEmpty()) value.put("viewer", rule.getViewer());
                 serializedRules.put(value);
             }
             root.put("rules", serializedRules);
@@ -566,7 +672,8 @@ public final class AccountKeywordRuleStore {
                     value.getString("id"),
                     value.getString("account"),
                     keywords,
-                    value.getBoolean("enabled")
+                    value.getBoolean("enabled"),
+                    value.optString("viewer", "")
             );
             if (rule.getId().isEmpty()) throw new IllegalArgumentException("Invalid account keyword rule");
             validate(rule);
@@ -585,7 +692,7 @@ public final class AccountKeywordRuleStore {
     private static final class Holder {
         private static final AccountKeywordRuleStore INSTANCE =
                 new AccountKeywordRuleStore(new SharedPreferencesPersistence(),
-                        new AccountKeywordRuleExchange());
+                        new AccountKeywordRuleExchange(), CurrentAccount::id);
     }
 
     private static final class SharedPreferencesPersistence implements Persistence {

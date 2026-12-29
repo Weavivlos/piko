@@ -233,6 +233,40 @@ public class AccountKeywordFilterTest {
     }
 
     @Test
+    public void menuRulesBelongToTheSignedInAccount() {
+        String[] me = {"1"};
+        FakePersistence persistence = new FakePersistence();
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(persistence,
+                AccountKeywordRuleStore.Exchange.NONE, () -> me[0]);
+        assertEquals(Boolean.TRUE, store.toggleEveryPostHere("Bob"));
+        assertTrue(store.hidesEveryPostHere("@bob"));
+        assertTrue(store.snapshot().hasAccountKeywordRules());
+        me[0] = "2";
+        assertFalse(store.hidesEveryPostHere("bob"));
+        assertFalse(store.snapshot().hasAccountKeywordRules());
+        me[0] = "";
+        assertEquals(null, store.toggleEveryPostHere("bob"));
+        assertFalse(store.snapshot().hasAccountKeywordRules());
+        assertEquals("1", new AccountKeywordRuleStore(persistence).getRules().get(0).getViewer());
+    }
+
+    @Test
+    public void showingASharedRulesAccountKeepsItHiddenForOtherAccounts() {
+        String[] me = {"1"};
+        AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence(),
+                AccountKeywordRuleStore.Exchange.NONE, () -> me[0]);
+        store.importJson("{\"rules\":[{\"account\":\"bob\"},{\"account\":\"x\",\"viewer\":\"me\"}]}");
+        assertEquals(1, store.getRules().size());
+        assertEquals(Boolean.FALSE, store.toggleEveryPostHere("bob"));
+        assertFalse(store.hidesEveryPostHere("bob"));
+        me[0] = "2";
+        assertTrue(store.hidesEveryPostHere("bob"));
+        me[0] = "1";
+        assertEquals(Boolean.TRUE, store.toggleEveryPostHere("bob"));
+        assertEquals(1, store.getRules().size());
+    }
+
+    @Test
     public void surfacesDefaultToTimelinesOnly() {
         AccountKeywordRuleStore store = new AccountKeywordRuleStore(new FakePersistence());
         assertTrue(store.isEnabled());

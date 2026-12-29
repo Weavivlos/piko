@@ -524,6 +524,9 @@
     <string name="piko_newx_account_keyword_filtering_account_hint">\@username</string>
     <string name="piko_newx_account_keyword_filtering_keywords_hint">Words or phrases (one per line). Leave empty to hide all posts and reposts except replies</string>
     <string name="piko_newx_account_keyword_filtering_all_posts">All posts and reposts (replies to others are kept)</string>
+    <string name="piko_newx_account_keyword_filtering_scope_shared">all accounts</string>
+    <string name="piko_newx_account_keyword_filtering_scope_this_account">this account only</string>
+    <string name="piko_newx_account_keyword_filtering_scope_other_account">another account only</string>
     <string name="piko_newx_account_keyword_filtering_rule_enabled">Rule enabled</string>
     <string name="piko_newx_account_keyword_filtering_error_blank_account">Enter a username.</string>
     <string name="piko_newx_account_keyword_filtering_error_invalid_account">Usernames use only letters, digits and underscores.</string>

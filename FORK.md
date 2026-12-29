@@ -37,6 +37,12 @@ Nicknames (the owner's words for features):
   right above *Mute @name*. It adds the no-word rule for that account (and turns the filter on);
   on an account that already has one it reads *Show @name in timelines* and removes it.
   Own posts (no Mute item) get no entry.
+- **Per signed-in account** (2026/12/30): a rule may carry `viewer` (the numeric id of the signed-in X
+  account); it then applies only while that account is in use. Rules without it are shared by every
+  account. For the same target the account's own rule wins, so a disabled one shows an account a
+  shared rule hides. The ⋮ item and the settings screen's `+` change only the account in use;
+  shared rules are changed in the settings screen. The id is X's own stored `current_user_id`
+  (`CurrentAccount`); unknown → shared rules only, and the ⋮ item changes nothing.
 - Matching: author screen name ignores `@` and case; words are literal, case-insensitive,
   NFKC-normalized substrings (same normalizer as upstream post filtering). Reposts and
   contextual posts are judged by the canonical post's author — in X's model
@@ -66,7 +72,7 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 
 | File | Who writes | Content |
 |---|---|---|
-| `piko-account-rules.import.json` | PC (`adb push` to `….part`, then `adb shell mv`) | `{"version":1,"mode":"merge"\|"replace","rules":[{id,account,keywords,enabled}],"remove":["<id>"]}` |
+| `piko-account-rules.import.json` | PC (`adb push` to `….part`, then `adb shell mv`) | `{"version":1,"mode":"merge"\|"replace","rules":[{id,account,keywords,enabled,viewer?}],"remove":["<id>"]}` |
 | `piko-account-rules.json` | X, after loading and after every change | the stored rules (`AccountKeywordRuleStore.serialize`, same as XPseudoMute's XPM_EXPORT) |
 | `piko-account-rules.import-result.json` | X, after each import | `{ok, mode, added, duplicate, removed, invalid, total, error?, filterEnabled, at}` |
 | `piko-sync.json` | PC (`xpm_hub.py setup-phones`) | sync hub address, token, device name; without it nothing is sent (never commit it) |
@@ -98,6 +104,7 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 | Settings screen | `.../postfilter/AccountKeywordFilterFragment.java`, `AccountKeywordRuleAdapter.java` |
 | Back door (import/export files; import logic is `AccountKeywordRuleStore.importJson`) | `.../postfilter/AccountKeywordRuleExchange.java` (PC side: private `my-tools/private/XPseudoMute/xpm.py`) |
 | Header Grok hidden (post model flag false) + "Ask Grok" in ⋮ (carrier `SendToGrokBot`) | `patches/.../misc/grokmenu/PostHeaderGrokMenuPatch.kt`, `extensions/.../newx/grok/GrokPostOption.java` |
+| Signed-in account now (X's `current_user_id` preference; no hook) | `.../postfilter/CurrentAccount.java`, `AccountKeywordRuleStore.rulesFor` |
 | Matching (keyword AND author; every post, on timelines replies too: `hidingRepliesToOthers`) | `.../postfilter/AccountRuleMatcher.java` |
 | Reply-to-others decision for no-word rules | `.../postfilter/AccountKeywordReplies.java` |
 | "Show more replies" after a hidden post (module `TimelineCursor(cursorType=ShowMore, …)`; drop decision in `NewXTimelineFilter.filterModule`, marked lines) | `.../timeline/AccountKeywordShowMore.java` |
