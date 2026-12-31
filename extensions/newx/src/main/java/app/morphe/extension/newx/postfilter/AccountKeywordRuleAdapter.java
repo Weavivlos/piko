@@ -15,7 +15,7 @@ import app.morphe.extension.shared.StringRef;
 import app.morphe.extension.crimera.settings.SettingsUi;
 import app.morphe.extension.newx.ui.Theme;
 
-/** Rows of the account keyword screen: "@account" over "keyword / keyword", plus an on/off switch. */
+/** Rows of the account keyword screen: display name, "@account" and "keyword / keyword", plus an on/off switch. */
 @SuppressWarnings("deprecation")
 final class AccountKeywordRuleAdapter extends BaseAdapter {
     interface Listener {
@@ -73,11 +73,14 @@ final class AccountKeywordRuleAdapter extends BaseAdapter {
         AccountKeywordRule rule = getItem(position);
         String scope = rule.getViewer().isEmpty() ? "shared"
                 : rule.getViewer().equals(CurrentAccount.id()) ? "this_account" : "other_account";
-        row.account.setText("@" + rule.getAccount() + "  ("
-                + StringRef.str("piko_newx_account_keyword_filtering_scope_" + scope) + ")");
-        row.keywords.setText(rule.hidesAllPosts()
+        String handle = "@" + rule.getAccount() + "  ("
+                + StringRef.str("piko_newx_account_keyword_filtering_scope_" + scope) + ")";
+        String words = rule.hidesAllPosts()
                 ? StringRef.str("piko_newx_account_keyword_filtering_all_posts")
-                : String.join(" / ", rule.getKeywords()));
+                : String.join(" / ", rule.getKeywords());
+        String name = AccountKeywordRuleStore.shared().names().get(rule.getAccount());
+        row.account.setText(name.isEmpty() ? handle : name);
+        row.keywords.setText(name.isEmpty() ? words : handle + "\n" + words);
         row.enabled.setOnCheckedChangeListener(null);
         row.enabled.setChecked(rule.isEnabled(), false);
         row.enabled.setEnabled(interactionsEnabled);

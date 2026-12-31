@@ -487,11 +487,45 @@ public class AccountKeywordFilterTest {
         phone.network.shutdownNow();
     }
 
+    @Test
+    public void accountNamesAreReadFromXAndSharedThroughTheHub() throws Exception {
+        String post = "ContextualPost(author=MinimalUser(id=1, screenName=Bob, name=ボブ, (仮) a=b, profileImageUrl=u))";
+        assertEquals("ボブ, (仮) a=b", AccountNames.nameIn(post, "Bob"));
+        assertEquals("Bo", AccountNames.nameIn("MinimalUser(screenName=Bob, name=Bo)", "Bob"));
+        assertEquals(null, AccountNames.nameIn("MinimalUser(id=1, screenName=Bobby, name=x)", "Bob"));
+
+        FakeHub hub = new FakeHub("alice", "bob");
+        hub.names.put("alice", "ありす");
+        FakePersistence persistence = new FakePersistence();
+        File dir = temp.newFolder();
+        Files.write(new File(dir, "piko-sync.json").toPath(),
+                "{\"url\":\"http://hub/api\",\"device\":\"s25\"}".getBytes(StandardCharsets.UTF_8));
+        SyncedStore phone = new SyncedStore(dir, persistence, hub);
+        phone.accounts();
+        assertEquals("ありす", phone.store.names().get("@Alice"));
+        assertEquals("", phone.store.names().get("bob"));
+
+        phone.store.names().learn("Bob", post, false);
+        assertEquals("ボブ, (仮) a=b", phone.store.names().get("bob"));
+        phone.store.add("carol", ""); // the names ride on the next sync
+        phone.settle();
+        assertEquals("ボブ, (仮) a=b", hub.names.get("bob"));
+        assertEquals(null, phone.store.names().unsent());
+        phone.network.shutdownNow();
+
+        // Kept over a restart without the hub.
+        hub.down = true;
+        phone = new SyncedStore(dir, persistence, hub);
+        assertEquals("ボブ, (仮) a=b", phone.store.names().get("bob"));
+        phone.network.shutdownNow();
+    }
+
     /** A hub that unions what it gets; rev = the sorted list. */
     private static final class FakeHub implements AccountKeywordRuleExchange.Transport {
         final Set<String> accounts = new java.util.TreeSet<>();
         volatile boolean down;
         volatile int posts;
+        final Map<String, String> names = new java.util.concurrent.ConcurrentHashMap<>();
 
         FakeHub(String... start) { accounts.addAll(List.of(start)); }
 
@@ -500,6 +534,15 @@ public class AccountKeywordFilterTest {
                 String device, String rev, String body) throws IOException {
             if (down) throw new IOException("connection refused");
             try {
+                if (url.endsWith("/names")) {
+                    JSONObject sent = new JSONObject(body).getJSONObject("names");
+                    for (java.util.Iterator<String> it = sent.keys(); it.hasNext(); ) {
+                        String account = it.next();
+                        if (accounts.contains(account)) names.put(account, sent.getString(account));
+                    }
+                    return new AccountKeywordRuleExchange.HttpResponse(200,
+                            new JSONObject().put("names", new JSONObject(names)).toString());
+                }
                 if (body != null) {
                     posts++;
                     for (AccountKeywordRule rule : AccountKeywordRuleStore.deserialize(body)) {
@@ -512,7 +555,7 @@ public class AccountKeywordFilterTest {
                 }
                 return new AccountKeywordRuleExchange.HttpResponse(200, new JSONObject()
                         .put("rev", String.join(",", accounts))
-                        .put("data", new JSONObject().put("rules", rules)).toString());
+                        .put("data", new JSONObject().put("rules", rules).put("names", new JSONObject(names))).toString());
             } catch (JSONException exception) {
                 throw new IOException(exception);
             }
@@ -564,11 +607,16 @@ public class AccountKeywordFilterTest {
 
     private static final class FakePersistence implements AccountKeywordRuleStore.Persistence {
         private String rules;
+        private String names = "";
         private final Map<String, Boolean> booleans = new HashMap<>();
 
         @Override public String readRules() { return rules; }
 
         @Override public void writeRules(String value) { rules = value; }
+
+        @Override public String readNames() { return names; }
+
+        @Override public void writeNames(String value) { names = value; }
 
         @Override public boolean readBoolean(String key, boolean defaultValue) {
             return booleans.getOrDefault(key, defaultValue);

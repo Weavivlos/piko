@@ -92,6 +92,9 @@ Android 11+, so no other app can inject rules, and `adb push` / `adb exec-out ca
 - Sync hub (`piko-sync.json`): a change here is POSTed at once and retried (5 s, 30 s, 2 min, 10 min, then at every resume,
   change and app start) until the hub answered; the answer is the merged list and is applied. Without an unsent change, a
   resume reads the hub (at most once per 30 s, 304 when equal). The hub's list never replaces an unsent change.
+- Display names in the rule list (2027/1/1): rules hold only `@account`; names are a separate map (`AccountNames`,
+  setting `…account_keyword_filtering.names`). The hub's answer carries `data.names`; names read here (a hidden post's author, the open ⋮
+  menu's author) go to `<url>/names` right after a sync that worked. Unknown name → the row shows `@account` as before.
 - PC side: `my-tools/private/XPseudoMute/xpm.py push|pull|remove|sync <s25|s26|s11>` (private repo).
 
 ## Files

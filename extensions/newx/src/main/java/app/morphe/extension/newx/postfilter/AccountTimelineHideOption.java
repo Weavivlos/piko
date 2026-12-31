@@ -56,7 +56,10 @@ public final class AccountTimelineHideOption {
             if (NewXLogger.isLoggingEnabled()) {
                 NewXLogger.printInfo(() -> "Account timeline hide: open menu of " + screenName);
             }
-            if (screenName != null) openMenuAuthor = screenName;
+            if (screenName != null) {
+                openMenuAuthor = screenName;
+                AccountKeywordRuleStore.learnName(screenName, author, true);
+            }
         } catch (RuntimeException exception) {
             NewXLogger.printException(() -> "Account timeline hide: reading the menu author failed", exception);
         }

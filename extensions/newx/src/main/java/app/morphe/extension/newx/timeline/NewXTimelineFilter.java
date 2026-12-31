@@ -15,6 +15,7 @@ import app.morphe.extension.newx.filteredreplies.FilteredRepliesStore;
 import app.morphe.extension.newx.settings.NewXLogger;
 import app.morphe.extension.crimera.settings.SettingsRegistry;
 import app.morphe.extension.newx.postfilter.AccountKeywordReplies; // Weavivlos fork
+import app.morphe.extension.newx.postfilter.AccountKeywordRuleStore; // Weavivlos fork
 import app.morphe.extension.newx.postfilter.AccountRuleMatcher; // Weavivlos fork
 import app.morphe.extension.newx.postfilter.PostFilterMatcher;
 import app.morphe.extension.newx.postfilter.PostFilterRuleStore;
@@ -910,6 +911,7 @@ private static Object filterTimelineItems(
                                     modelAccess.getPostRepliedPostId(item), authorScreenName, item)
                             : null;
                     if (needKeyword && PostFilterMatcher.findMatchReason(textForFilter, authorScreenName, ruleSnapshot, replyProbe) != null) {
+                        if (replyProbe != null) AccountKeywordRuleStore.noteHiddenAuthor(authorScreenName, item); // Weavivlos fork
                         return FilterResult.remove();
                     }
                 } catch (RuntimeException exception) {

@@ -33,6 +33,7 @@ public final class AccountKeywordRuleStore {
     static final String NOTIFICATIONS_KEY = "newx.content.account_keyword_filtering.notifications";
     static final String PROFILE_KEY = "newx.content.account_keyword_filtering.profile";
     static final String POST_DETAIL_KEY = "newx.content.account_keyword_filtering.post_detail";
+    static final String NAMES_KEY = "newx.content.account_keyword_filtering.names";
     private static final int SCHEMA_VERSION = 1;
 
     public enum Surface {
@@ -65,6 +66,8 @@ public final class AccountKeywordRuleStore {
         void writeRules(String value);
         boolean readBoolean(String key, boolean defaultValue);
         void writeBoolean(String key, boolean value);
+        default String readNames() { return ""; }
+        default void writeNames(String value) { }
     }
 
     /**
@@ -117,6 +120,7 @@ public final class AccountKeywordRuleStore {
     private final Persistence persistence;
     private final Exchange exchange;
     private final Supplier<String> viewerSource;
+    private final AccountNames names;
     // The signed-in account cachedSnapshot was built for (rebuilt when the account is switched).
     private volatile String snapshotViewer = "";
     private volatile List<AccountKeywordRule> cachedRules;
@@ -138,6 +142,29 @@ public final class AccountKeywordRuleStore {
         this.persistence = persistence;
         this.exchange = exchange;
         this.viewerSource = viewerSource;
+        this.names = new AccountNames(new AccountNames.Persistence() {
+            @Override public String read() { return persistence.readNames(); }
+            @Override public void write(String value) { persistence.writeNames(value); }
+        });
+    }
+
+    /** Display names of the accounts with rules (the rule list shows them). */
+    AccountNames names() {
+        return names;
+    }
+
+    /** Hook: a timeline post hidden by an account rule. */
+    public static void noteHiddenAuthor(String account, Object post) {
+        learnName(account, post, false);
+    }
+
+    /** A name is only for display: failing to read one must never break a timeline or a menu. */
+    static void learnName(String account, Object source, boolean again) {
+        try {
+            shared().names.learn(account, source, again);
+        } catch (RuntimeException | LinkageError exception) {
+            NewXLogger.printInfo(() -> "Account name not read: " + exception);
+        }
     }
 
     /** The signed-in account now (numeric user id), "" when unknown. */
@@ -698,6 +725,7 @@ public final class AccountKeywordRuleStore {
     private static final class SharedPreferencesPersistence implements Persistence {
         // Settings are created eagerly so Piko's backup sees them once the store is loaded.
         private static final StringSetting RULES_SETTING = new StringSetting(RULES_KEY, "");
+        private static final StringSetting NAMES_SETTING = new StringSetting(NAMES_KEY, "");
         private static final BooleanSetting ENABLED_SETTING = new BooleanSetting(ENABLED_KEY, true);
         private static final BooleanSetting NOTIFICATIONS_SETTING =
                 new BooleanSetting(NOTIFICATIONS_KEY, false);
@@ -714,6 +742,16 @@ public final class AccountKeywordRuleStore {
         @Override
         public void writeRules(String value) {
             RULES_SETTING.save(value);
+        }
+
+        @Override
+        public String readNames() {
+            return NAMES_SETTING.get();
+        }
+
+        @Override
+        public void writeNames(String value) {
+            NAMES_SETTING.save(value);
         }
 
         @Override

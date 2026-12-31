@@ -356,7 +356,10 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
             }
             HttpResponse res = transport.request(body == null ? "GET" : "POST", url, cfg.token,
                     cfg.device, rev, body);
-            if (res.status == 304 && body == null) return;
+            if (res.status == 304 && body == null) {
+                sendNames(cfg);
+                return;
+            }
             if (res.status != 200 || res.body.isEmpty()) throw new IOException("HTTP " + res.status);
             JSONObject obj = new JSONObject(res.body);
             if (obj.optBoolean("unchanged", false)) return;
@@ -375,9 +378,29 @@ final class AccountKeywordRuleExchange implements AccountKeywordRuleStore.Exchan
             String nextRev = obj.optString("rev", "");
             lastRev = nextRev.isEmpty() ? null : nextRev;
             if (sending) clearUnsent(folder, seen);
+            store.get().names().applyRemote(data.optJSONObject("names"));
+            sendNames(cfg);
         } catch (Exception exception) {
             NewXLogger.printInfo(() -> "Account keyword sync skipped: " + exception.getMessage());
             if (sending) retryLater(folder);
+        }
+    }
+
+    /**
+     * Display names read from X since the last sync. Rides on a sync that just worked and never
+     * causes one: a name that did not get through goes with the next sync.
+     */
+    private void sendNames(SyncConfig cfg) {
+        AccountNames names = store.get().names();
+        String unsentNames = names.unsent();
+        if (unsentNames == null) return;
+        try {
+            HttpResponse res = transport.request("POST", cfg.url + "/names", cfg.token, cfg.device, "",
+                    "{\"names\":" + unsentNames + "}");
+            if (res.status != 200) throw new IOException("HTTP " + res.status);
+            names.applyRemote(new JSONObject(res.body).optJSONObject("names"));
+        } catch (IOException | JSONException exception) {
+            NewXLogger.printInfo(() -> "Account names not sent: " + exception.getMessage());
         }
     }
 
